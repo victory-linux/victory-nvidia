@@ -1646,6 +1646,329 @@ pub(crate) fn root_view(kind: D3D12_ROOT_PARAMETER_TYPE, register: u32) -> D3D12
     }
 }
 
+/// The root signature a shader of ours declares (`#define RS "..."` with
+/// `[RootSignature(RS)]`), made in code. Wine's `D3DCompile` ignores the
+/// attribute, so the blob holds none and taking it from the blob fails;
+/// with the native compiler the result is the same root signature. Root
+/// flags, root constants, root CBV/SRV/UAV views, descriptor tables of
+/// CBV/SRV/UAV ranges (`numDescriptors`, `flags`, `visibility`) and static
+/// samplers by `filter` (other sampler fields at HLSL's defaults) are read;
+/// for anything else, or a source with no declaration, the blob's root
+/// signature is taken as before.
+pub(crate) fn declared_root_signature(
+    device: &ID3D12Device,
+    source: &str,
+    blob: &[u8],
+    what: &str,
+) -> windows::core::Result<ID3D12RootSignature> {
+    match declared(source) {
+        Some(d) => d.make(device, what),
+        // SAFETY: the blob is a compiled shader of ours.
+        None => unsafe { device.CreateRootSignature(0, blob) },
+    }
+}
+
+/// A root signature as a shader's `RS` string declares it.
+struct DeclaredRoot {
+    params: Vec<DeclaredRootParam>,
+    samplers: Vec<D3D12_STATIC_SAMPLER_DESC>,
+}
+
+enum DeclaredRootParam {
+    Constants { register: u32, count: u32, visibility: D3D12_SHADER_VISIBILITY },
+    View { kind: D3D12_ROOT_PARAMETER_TYPE, register: u32, visibility: D3D12_SHADER_VISIBILITY },
+    Table { ranges: Vec<D3D12_DESCRIPTOR_RANGE1>, visibility: D3D12_SHADER_VISIBILITY },
+}
+
+/// The `RS` string of `source` read, or `None` for none or a form not read.
+fn declared(source: &str) -> Option<DeclaredRoot> {
+    let at = source.find("#define RS \"")? + "#define RS \"".len();
+    let rs = &source[at..at + source[at..].find('"')?];
+    let mut d = DeclaredRoot { params: Vec::new(), samplers: Vec::new() };
+    for item in split_top(rs) {
+        let (name, args) = call(item)?;
+        match name {
+            "RootFlags" => {
+                if args.trim() != "0" {
+                    return None;
+                }
+            }
+            "RootConstants" => {
+                let mut count = None;
+                let mut register = None;
+                let mut visibility = D3D12_SHADER_VISIBILITY_ALL;
+                for a in split_top(args) {
+                    if let Some(v) = key(a, "num32BitConstants") {
+                        count = v.parse().ok();
+                    } else if let Some(v) = key(a, "visibility") {
+                        visibility = shader_visibility(v)?;
+                    } else {
+                        register = reg(a, 'b');
+                    }
+                }
+                d.params.push(DeclaredRootParam::Constants { register: register?, count: count?, visibility });
+            }
+            "CBV" | "SRV" | "UAV" => {
+                let (letter, kind) = match name {
+                    "CBV" => ('b', D3D12_ROOT_PARAMETER_TYPE_CBV),
+                    "SRV" => ('t', D3D12_ROOT_PARAMETER_TYPE_SRV),
+                    _ => ('u', D3D12_ROOT_PARAMETER_TYPE_UAV),
+                };
+                let mut register = None;
+                let mut visibility = D3D12_SHADER_VISIBILITY_ALL;
+                for a in split_top(args) {
+                    if let Some(v) = key(a, "visibility") {
+                        visibility = shader_visibility(v)?;
+                    } else if key(a, "flags").is_some() || key(a, "space").is_some() {
+                        return None;
+                    } else {
+                        register = Some(reg(a, letter)?);
+                    }
+                }
+                d.params.push(DeclaredRootParam::View { kind, register: register?, visibility });
+            }
+            "DescriptorTable" => {
+                let mut ranges = Vec::new();
+                let mut visibility = D3D12_SHADER_VISIBILITY_ALL;
+                for a in split_top(args) {
+                    if let Some(v) = key(a, "visibility") {
+                        visibility = shader_visibility(v)?;
+                        continue;
+                    }
+                    let (kind, rargs) = call(a)?;
+                    let (letter, range_type) = match kind {
+                        "CBV" => ('b', D3D12_DESCRIPTOR_RANGE_TYPE_CBV),
+                        "SRV" => ('t', D3D12_DESCRIPTOR_RANGE_TYPE_SRV),
+                        "UAV" => ('u', D3D12_DESCRIPTOR_RANGE_TYPE_UAV),
+                        _ => return None,
+                    };
+                    let mut register = None;
+                    let mut count = 1u32;
+                    // HLSL's defaults for version 1.1 are static data for
+                    // CBVs and SRVs; volatile is what every runtime of ours
+                    // expects (tables rewritten between draws), and what a
+                    // version 1.0 signature meant.
+                    let mut flags = D3D12_DESCRIPTOR_RANGE_FLAG_DESCRIPTORS_VOLATILE
+                        | D3D12_DESCRIPTOR_RANGE_FLAG_DATA_VOLATILE;
+                    for r in split_top(rargs) {
+                        if let Some(v) = key(r, "numDescriptors") {
+                            count = if v == "unbounded" { u32::MAX } else { v.parse().ok()? };
+                        } else if let Some(v) = key(r, "flags") {
+                            flags = D3D12_DESCRIPTOR_RANGE_FLAG_NONE;
+                            for f in v.split('|').map(str::trim) {
+                                flags |= match f {
+                                    "DESCRIPTORS_VOLATILE" => D3D12_DESCRIPTOR_RANGE_FLAG_DESCRIPTORS_VOLATILE,
+                                    "DATA_VOLATILE" => D3D12_DESCRIPTOR_RANGE_FLAG_DATA_VOLATILE,
+                                    "DATA_STATIC" => D3D12_DESCRIPTOR_RANGE_FLAG_DATA_STATIC,
+                                    "DATA_STATIC_WHILE_SET_AT_EXECUTE" => {
+                                        D3D12_DESCRIPTOR_RANGE_FLAG_DATA_STATIC_WHILE_SET_AT_EXECUTE
+                                    }
+                                    "0" | "" => D3D12_DESCRIPTOR_RANGE_FLAG_NONE,
+                                    _ => return None,
+                                };
+                            }
+                        } else if key(r, "space").is_some() || key(r, "offset").is_some() {
+                            return None;
+                        } else {
+                            register = Some(reg(r, letter)?);
+                        }
+                    }
+                    ranges.push(D3D12_DESCRIPTOR_RANGE1 {
+                        RangeType: range_type,
+                        NumDescriptors: count,
+                        BaseShaderRegister: register?,
+                        RegisterSpace: 0,
+                        Flags: flags,
+                        OffsetInDescriptorsFromTableStart: D3D12_DESCRIPTOR_RANGE_OFFSET_APPEND,
+                    });
+                }
+                d.params.push(DeclaredRootParam::Table { ranges, visibility });
+            }
+            "StaticSampler" => {
+                let mut register = None;
+                let mut filter = D3D12_FILTER_ANISOTROPIC;
+                let mut visibility = D3D12_SHADER_VISIBILITY_ALL;
+                for a in split_top(args) {
+                    if let Some(v) = key(a, "filter") {
+                        filter = match v {
+                            "FILTER_MIN_MAG_MIP_POINT" => D3D12_FILTER_MIN_MAG_MIP_POINT,
+                            "FILTER_MIN_MAG_MIP_LINEAR" => D3D12_FILTER_MIN_MAG_MIP_LINEAR,
+                            "FILTER_MIN_MAG_LINEAR_MIP_POINT" => D3D12_FILTER_MIN_MAG_LINEAR_MIP_POINT,
+                            _ => return None,
+                        };
+                    } else if let Some(v) = key(a, "visibility") {
+                        visibility = shader_visibility(v)?;
+                    } else if a.contains('=') {
+                        return None;
+                    } else {
+                        register = Some(reg(a, 's')?);
+                    }
+                }
+                d.samplers.push(D3D12_STATIC_SAMPLER_DESC {
+                    Filter: filter,
+                    AddressU: D3D12_TEXTURE_ADDRESS_MODE_WRAP,
+                    AddressV: D3D12_TEXTURE_ADDRESS_MODE_WRAP,
+                    AddressW: D3D12_TEXTURE_ADDRESS_MODE_WRAP,
+                    MipLODBias: 0.0,
+                    MaxAnisotropy: 16,
+                    ComparisonFunc: D3D12_COMPARISON_FUNC_LESS_EQUAL,
+                    BorderColor: D3D12_STATIC_BORDER_COLOR_OPAQUE_WHITE,
+                    MinLOD: 0.0,
+                    MaxLOD: f32::MAX,
+                    ShaderRegister: register?,
+                    RegisterSpace: 0,
+                    ShaderVisibility: visibility,
+                });
+            }
+            _ => return None,
+        }
+    }
+    Some(d)
+}
+
+impl DeclaredRoot {
+    fn make(&self, device: &ID3D12Device, what: &str) -> windows::core::Result<ID3D12RootSignature> {
+        use windows::Win32::Graphics::Direct3D::ID3DBlob;
+        let params: Vec<D3D12_ROOT_PARAMETER1> = self
+            .params
+            .iter()
+            .map(|p| match p {
+                DeclaredRootParam::Constants { register, count, visibility } => {
+                    let mut c = root_constants(*register, *count);
+                    c.ShaderVisibility = *visibility;
+                    c
+                }
+                DeclaredRootParam::View { kind, register, visibility } => {
+                    let mut v = root_view(*kind, *register);
+                    v.ShaderVisibility = *visibility;
+                    v
+                }
+                DeclaredRootParam::Table { ranges, visibility } => D3D12_ROOT_PARAMETER1 {
+                    ParameterType: D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE,
+                    Anonymous: D3D12_ROOT_PARAMETER1_0 {
+                        DescriptorTable: D3D12_ROOT_DESCRIPTOR_TABLE1 {
+                            NumDescriptorRanges: ranges.len() as u32,
+                            pDescriptorRanges: ranges.as_ptr(),
+                        },
+                    },
+                    ShaderVisibility: *visibility,
+                },
+            })
+            .collect();
+        let desc = D3D12_VERSIONED_ROOT_SIGNATURE_DESC {
+            Version: D3D_ROOT_SIGNATURE_VERSION_1_1,
+            Anonymous: D3D12_VERSIONED_ROOT_SIGNATURE_DESC_0 {
+                Desc_1_1: D3D12_ROOT_SIGNATURE_DESC1 {
+                    NumParameters: params.len() as u32,
+                    pParameters: params.as_ptr(),
+                    NumStaticSamplers: self.samplers.len() as u32,
+                    pStaticSamplers: self.samplers.as_ptr(),
+                    Flags: D3D12_ROOT_SIGNATURE_FLAG_NONE,
+                },
+            },
+        };
+        let mut blob: Option<ID3DBlob> = None;
+        let mut error: Option<ID3DBlob> = None;
+        // SAFETY: the description points at `params`, `self`'s ranges and
+        // samplers, all alive through the call; the blobs are read whole
+        // before they are released.
+        unsafe {
+            if let Err(e) = D3D12SerializeVersionedRootSignature(&desc, &mut blob, Some(&mut error)) {
+                if let Some(error) = error {
+                    let text =
+                        std::slice::from_raw_parts(error.GetBufferPointer().cast::<u8>(), error.GetBufferSize());
+                    tracing::warn!("{what} root signature: {}", String::from_utf8_lossy(text));
+                }
+                return Err(e);
+            }
+            let blob = blob.ok_or_else(windows::core::Error::empty)?;
+            let bytes = std::slice::from_raw_parts(blob.GetBufferPointer().cast::<u8>(), blob.GetBufferSize());
+            device.CreateRootSignature(0, bytes)
+        }
+    }
+}
+
+/// `items` split at the commas outside parentheses, each trimmed.
+fn split_top(items: &str) -> Vec<&str> {
+    let mut out = Vec::new();
+    let (mut depth, mut start) = (0i32, 0);
+    for (i, ch) in items.char_indices() {
+        match ch {
+            '(' => depth += 1,
+            ')' => depth -= 1,
+            ',' if depth == 0 => {
+                out.push(items[start..i].trim());
+                start = i + 1;
+            }
+            _ => {}
+        }
+    }
+    let last = items[start..].trim();
+    if !last.is_empty() {
+        out.push(last);
+    }
+    out
+}
+
+/// `Name(args)` split into its name and arguments.
+fn call(item: &str) -> Option<(&str, &str)> {
+    let open = item.find('(')?;
+    let args = item[open + 1..].strip_suffix(')')?;
+    Some((item[..open].trim(), args))
+}
+
+/// The value of `name = value`, if `item` is that.
+fn key<'a>(item: &'a str, name: &str) -> Option<&'a str> {
+    let (k, v) = item.split_once('=')?;
+    (k.trim() == name).then(|| v.trim())
+}
+
+/// The number of a register such as `t3`.
+fn reg(item: &str, letter: char) -> Option<u32> {
+    item.trim().strip_prefix(letter)?.parse().ok()
+}
+
+fn shader_visibility(v: &str) -> Option<D3D12_SHADER_VISIBILITY> {
+    Some(match v {
+        "SHADER_VISIBILITY_ALL" => D3D12_SHADER_VISIBILITY_ALL,
+        "SHADER_VISIBILITY_VERTEX" => D3D12_SHADER_VISIBILITY_VERTEX,
+        "SHADER_VISIBILITY_PIXEL" => D3D12_SHADER_VISIBILITY_PIXEL,
+        "SHADER_VISIBILITY_MESH" => D3D12_SHADER_VISIBILITY_MESH,
+        "SHADER_VISIBILITY_AMPLIFICATION" => D3D12_SHADER_VISIBILITY_AMPLIFICATION,
+        _ => return None,
+    })
+}
+
+#[cfg(test)]
+mod declared_tests {
+    use super::{DeclaredRootParam, declared};
+
+    #[test]
+    fn every_root_signature_form_of_ours_is_read() {
+        let forms = [
+            "UAV(u0)",
+            "RootFlags(0)",
+            "RootConstants(num32BitConstants=6, b0), SRV(t0), SRV(t1), UAV(u0), UAV(u1)",
+            "DescriptorTable(SRV(t0), visibility = SHADER_VISIBILITY_PIXEL)",
+            "RootConstants(num32BitConstants=4,b0), DescriptorTable(SRV(t0,numDescriptors=8)), UAV(u0), DescriptorTable(CBV(b1,numDescriptors=8))",
+            "RootConstants(num32BitConstants=2,b0), DescriptorTable(SRV(t0,numDescriptors=4,flags=DESCRIPTORS_VOLATILE)), UAV(u0), StaticSampler(s0,filter=FILTER_MIN_MAG_MIP_POINT)",
+            "DescriptorTable(SRV(t0,numDescriptors=64,flags=DESCRIPTORS_VOLATILE|DATA_VOLATILE)), UAV(u0)",
+            "DescriptorTable(SRV(t0, numDescriptors = 2)), UAV(u0), StaticSampler(s0, filter = FILTER_MIN_MAG_MIP_POINT)",
+            "RootConstants(num32BitConstants = 1, b0)",
+        ];
+        for f in forms {
+            let source = format!("#define RS \"{f}\"\n[RootSignature(RS)]\n");
+            assert!(declared(&source).is_some(), "{f}");
+        }
+        let d = declared("#define RS \"RootConstants(num32BitConstants=12, b0), DescriptorTable(SRV(t0)), DescriptorTable(UAV(u0)), UAV(u1), UAV(u2)\"").unwrap();
+        assert_eq!(d.params.len(), 5);
+        assert!(matches!(d.params[0], DeclaredRootParam::Constants { register: 0, count: 12, .. }));
+        assert!(matches!(&d.params[1], DeclaredRootParam::Table { ranges, .. } if ranges.len() == 1 && ranges[0].NumDescriptors == 1));
+        assert!(declared("no declaration here").is_none());
+        assert!(declared("#define RS \"SRV(t0, space = 1)\"").is_none());
+    }
+}
+
 /// Views of twins the pass reads, in a heap of ours used as a ring.
 /// shortcut: a view must last until its list has run; with one or two
 /// passes a frame the ring is far from coming round.
@@ -2562,7 +2885,7 @@ cbuffer Span : register(b0) {
 ByteAddressBuffer now : register(t0);
 // 16 bytes per piece of the copy: the hash of its bytes when they were
 // last sent up (or hashed whole, the first time).
-RWByteAddressBuffer hashes : register(u0);
+RWStructuredBuffer<uint> hashes : register(u0);
 RWByteAddressBuffer differs : register(u1);
 groupshared uint4 parts[64];
 [RootSignature(RS)]
@@ -2621,12 +2944,12 @@ void main(uint3 id : SV_GroupID, uint thread : SV_GroupIndex) {
     if (compare != 0u) {
         // The flag, and above it 31 bits of the hash (`torn`).
         uint folded = h.x ^ (h.y * 3u) ^ (h.z * 5u) ^ (h.w * 7u);
-        differs.Store(out_at + id.x * 4u, (folded << 1u) | (any(h != hashes.Load4(piece * 16u)) ? 1u : 0u));
+        differs.Store(out_at + id.x * 4u, (folded << 1u) | (any(h != uint4(hashes[piece * 4u], hashes[piece * 4u + 1u], hashes[piece * 4u + 2u], hashes[piece * 4u + 3u])) ? 1u : 0u));
         // With the copy-back on its own thread: the next compare of the
         // piece finds what is written from here on.
-        if (compare == 2u) hashes.Store4(piece * 16u, h);
+        if (compare == 2u) { hashes[piece * 4u] = h.x; hashes[piece * 4u + 1u] = h.y; hashes[piece * 4u + 2u] = h.z; hashes[piece * 4u + 3u] = h.w; }
     } else {
-        hashes.Store4(piece * 16u, h);
+        hashes[piece * 4u] = h.x; hashes[piece * 4u + 1u] = h.y; hashes[piece * 4u + 2u] = h.z; hashes[piece * 4u + 3u] = h.w;
     }
 }
 "#;
@@ -4835,7 +5158,7 @@ impl Host {
         // shader.
         unsafe {
             let bytes = std::slice::from_raw_parts(code.GetBufferPointer().cast::<u8>(), code.GetBufferSize());
-            let root: ID3D12RootSignature = self.device.CreateRootSignature(0, bytes)?;
+            let root: ID3D12RootSignature = declared_root_signature(&self.device, CARD_COMPARE, bytes, "card compare")?;
             let pso: ID3D12PipelineState = self.device.CreateComputePipelineState(&D3D12_COMPUTE_PIPELINE_STATE_DESC {
                 pRootSignature: std::mem::transmute_copy(&root),
                 CS: D3D12_SHADER_BYTECODE {

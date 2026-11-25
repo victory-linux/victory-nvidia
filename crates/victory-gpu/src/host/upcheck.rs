@@ -43,7 +43,7 @@ const SOURCE: &str = r#"
 cbuffer Look : register(b0) { uint at; uint words; uint was; uint now; uint found_at; };
 ByteAddressBuffer card : register(t0);
 ByteAddressBuffer cpu : register(t1);
-RWByteAddressBuffer found : register(u0);
+RWStructuredBuffer<uint> found : register(u0);
 [RootSignature(RS)]
 [numthreads(64, 1, 1)]
 void main(uint3 id : SV_DispatchThreadID) {
@@ -51,8 +51,8 @@ void main(uint3 id : SV_DispatchThreadID) {
     uint k = id.x * 4u, n;
     uint c = card.Load(at + k), w = cpu.Load(was + k);
     if (c == w || cpu.Load(now + k) != w) return;
-    found.InterlockedAdd(found_at, 1u, n);
-    if (n == 0u) found.Store3(found_at + 4u, uint3(at + k, c, w));
+    InterlockedAdd(found[found_at / 4u], 1u, n);
+    if (n == 0u) { found[found_at / 4u + 1u] = at + k; found[found_at / 4u + 2u] = c; found[found_at / 4u + 3u] = w; }
 }
 "#;
 
@@ -72,7 +72,7 @@ fn pass(host: &Host) -> Option<&'static Pass> {
         // SAFETY: the code lives through the calls; the root signature is
         // inside it.
         unsafe {
-            let root: ID3D12RootSignature = host.device.CreateRootSignature(0, &code).ok()?;
+            let root: ID3D12RootSignature = super::declared_root_signature(&host.device, SOURCE, &code, "upload check").ok()?;
             let pso: ID3D12PipelineState = host
                 .device
                 .CreateComputePipelineState(&D3D12_COMPUTE_PIPELINE_STATE_DESC {
