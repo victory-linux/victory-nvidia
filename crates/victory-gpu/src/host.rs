@@ -1788,8 +1788,25 @@ fn declared(source: &str) -> Option<DeclaredRoot> {
                 let mut register = None;
                 let mut filter = D3D12_FILTER_ANISOTROPIC;
                 let mut visibility = D3D12_SHADER_VISIBILITY_ALL;
+                let mut address = [D3D12_TEXTURE_ADDRESS_MODE_WRAP; 3];
+                let mode = |v: &str| {
+                    Some(match v {
+                        "TEXTURE_ADDRESS_WRAP" => D3D12_TEXTURE_ADDRESS_MODE_WRAP,
+                        "TEXTURE_ADDRESS_MIRROR" => D3D12_TEXTURE_ADDRESS_MODE_MIRROR,
+                        "TEXTURE_ADDRESS_CLAMP" => D3D12_TEXTURE_ADDRESS_MODE_CLAMP,
+                        "TEXTURE_ADDRESS_BORDER" => D3D12_TEXTURE_ADDRESS_MODE_BORDER,
+                        "TEXTURE_ADDRESS_MIRROR_ONCE" => D3D12_TEXTURE_ADDRESS_MODE_MIRROR_ONCE,
+                        _ => return None,
+                    })
+                };
                 for a in split_top(args) {
-                    if let Some(v) = key(a, "filter") {
+                    if let Some(v) = key(a, "addressU") {
+                        address[0] = mode(v)?;
+                    } else if let Some(v) = key(a, "addressV") {
+                        address[1] = mode(v)?;
+                    } else if let Some(v) = key(a, "addressW") {
+                        address[2] = mode(v)?;
+                    } else if let Some(v) = key(a, "filter") {
                         filter = match v {
                             "FILTER_MIN_MAG_MIP_POINT" => D3D12_FILTER_MIN_MAG_MIP_POINT,
                             "FILTER_MIN_MAG_MIP_LINEAR" => D3D12_FILTER_MIN_MAG_MIP_LINEAR,
@@ -1806,9 +1823,9 @@ fn declared(source: &str) -> Option<DeclaredRoot> {
                 }
                 d.samplers.push(D3D12_STATIC_SAMPLER_DESC {
                     Filter: filter,
-                    AddressU: D3D12_TEXTURE_ADDRESS_MODE_WRAP,
-                    AddressV: D3D12_TEXTURE_ADDRESS_MODE_WRAP,
-                    AddressW: D3D12_TEXTURE_ADDRESS_MODE_WRAP,
+                    AddressU: address[0],
+                    AddressV: address[1],
+                    AddressW: address[2],
                     MipLODBias: 0.0,
                     MaxAnisotropy: 16,
                     ComparisonFunc: D3D12_COMPARISON_FUNC_LESS_EQUAL,

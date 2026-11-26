@@ -76,7 +76,10 @@ impl Composer {
                 std::slice::from_raw_parts(b.GetBufferPointer().cast::<u8>(), b.GetBufferSize())
             };
             let device = &host.device;
-            let root: ID3D12RootSignature = device.CreateRootSignature(0, bytes(&vs))?;
+            // Wine's D3DCompile leaves `[RootSignature]` out of the blob: the
+            // signature is made from the `#define RS` line in code there.
+            let root: ID3D12RootSignature =
+                crate::host::declared_root_signature(device, SOURCE, bytes(&vs), "two-plane composer")?;
             let code = |b: &ID3DBlob| D3D12_SHADER_BYTECODE {
                 pShaderBytecode: b.GetBufferPointer(),
                 BytecodeLength: b.GetBufferSize(),
