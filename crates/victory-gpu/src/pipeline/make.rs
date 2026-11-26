@@ -1712,6 +1712,10 @@ fn workers() -> bool {
             let asked_only = i >= workers + screens;
             let spawned = std::thread::Builder::new()
                 .name(format!("victory-pipelines-{i}"))
+                // The host driver compiles on this thread: vkd3d-proton's DXIL to
+                // SPIR-V recursion can pass the default 2 MiB under Wine
+                // (avatarmanz/VIctory-7900XTX#386). Reserved, not committed.
+                .stack_size(64 << 20)
                 .spawn(move || {
                     use windows_sys::Win32::System::Threading::{
                         GetCurrentThread, GetCurrentThreadId, SetThreadPriority, THREAD_PRIORITY_NORMAL,
