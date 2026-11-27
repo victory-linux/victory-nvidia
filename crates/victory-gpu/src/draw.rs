@@ -487,6 +487,15 @@ fn argument_copies(first: &std::sync::Arc<crate::shadow::Shadow>) -> Vec<(u64, I
 }
 
 /// What one title list has set, and what its host list was last given.
+/// A render target or depth view's record as the title set it, kept for
+/// [`State::replay`].
+#[derive(Clone, Copy)]
+struct TargetRecord(crate::descriptor::RtvRecord);
+
+// SAFETY: plain words and the title resource's address, which is only
+// looked up (`crate::resource::host_resource`), as the handles were.
+unsafe impl Send for TargetRecord {}
+
 #[derive(Default)]
 pub(crate) struct State {
     pipeline: usize,
@@ -505,11 +514,14 @@ pub(crate) struct State {
     topology: u32,
     /// What the title set that goes straight onto the host list, kept for
     /// the host list that continues this one after a cut ([`State::replay`]):
-    /// whether a topology was set, the render target and depth handles, the
-    /// viewports, the scissors, the blend factor and the stencil reference.
+    /// whether a topology was set, the render target and depth views as
+    /// their descriptors said when they were set (the title may rewrite the
+    /// slots before the cut list's continuation replays them:
+    /// fxceless/victory-fork#1371), the viewports, the scissors, the blend
+    /// factor and the stencil reference.
     topology_set: bool,
-    target_handles: Vec<u64>,
-    depth_handle: u64,
+    target_records: Vec<Option<TargetRecord>>,
+    depth_record: Option<TargetRecord>,
     targets_set: bool,
     /// The render target views and the depth view the host list has, once
     /// it has any ([`State::set_targets`]): per view the host texture (0:
@@ -1444,24 +1456,32 @@ impl State {
     /// (25,662 times in a frame of another fork). `VICTORY_BIND_CACHE=0`
     /// sets them every time.
     pub(crate) fn set_targets(&mut self, list: &HostList, handles: &[u64], depth: u64) {
-        let Some(host) = crate::host::host() else {
-            return;
-        };
-        self.target_handles.clear();
-        self.target_handles.extend_from_slice(handles);
-        self.depth_handle = depth;
-        self.targets_set = true;
-        self.targets.clear();
-        let mut views = Vec::with_capacity(handles.len());
-        let mut keys = Vec::with_capacity(handles.len());
-        for &h in handles {
-            let Some(record) = crate::descriptor::rtv_record(h) else {
+        self.target_records.clear();
+        self.target_records.extend(handles.iter().map(|&h| {
+            let record = crate::descriptor::rtv_record(h);
+            if record.is_none() {
                 once!(
                     handle = format_args!("{h:#x}"),
                     "render target without a recorded view"
                 );
-                continue;
-            };
+            }
+            record.map(TargetRecord)
+        }));
+        self.depth_record = crate::descriptor::dsv_record(depth).map(TargetRecord);
+        self.targets_set = true;
+        self.record_targets(list);
+    }
+
+    /// Sets the views [`State::set_targets`] kept on the host list, from
+    /// the records as they were then, not from the slots as they are now.
+    fn record_targets(&mut self, list: &HostList) {
+        let Some(host) = crate::host::host() else {
+            return;
+        };
+        self.targets.clear();
+        let mut views = Vec::with_capacity(self.target_records.len());
+        let mut keys = Vec::with_capacity(self.target_records.len());
+        for &TargetRecord(record) in self.target_records.iter().flatten() {
             let Some(texture) = crate::resource::host_resource(record.resource) else {
                 // A typed null view (or a target without a host copy) still
                 // takes its slot: left out, the next live target would move
@@ -1486,7 +1506,7 @@ impl State {
         }
         self.depth = 0;
         self.depth_state = DEPTH_WRITE;
-        let dsv = crate::descriptor::dsv_record(depth).and_then(|record| {
+        let dsv = self.depth_record.and_then(|TargetRecord(record)| {
             let texture = crate::resource::host_resource(record.resource)?;
             self.depth = record.resource as usize;
             self.depth_state = depth_state(texture, record.depth_desc().as_ref());
@@ -1573,9 +1593,8 @@ impl State {
     /// draw anyway. The dynamic descriptor slots and the tables made in
     /// them stay: the parts before the cut have not run yet, and they are
     /// given back when the title's list is reset.
-    /// shortcut: the render target views are made again from the handles'
-    /// descriptors as they are now, not as they were when the title set
-    /// the targets (a descriptor rewritten in between names another view).
+    /// The render target views are made again from the records as they were
+    /// when the title set the targets (fxceless/victory-fork#1371).
     pub(crate) fn replay(&mut self, list: &HostList) {
         self.host_pipeline = 0;
         self.host_roots = [0; 2];
@@ -1586,8 +1605,7 @@ impl State {
         }
         self.host_targets = None;
         if self.targets_set {
-            let handles = std::mem::take(&mut self.target_handles);
-            self.set_targets(list, &handles, self.depth_handle);
+            self.record_targets(list);
         }
         if !self.viewports.is_empty() {
             crate::draw::viewports(list, &self.viewports);
