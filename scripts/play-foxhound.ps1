@@ -93,6 +93,8 @@ $settings = @{
     VICTORY_HEAP_SYNC_AT_SUBMIT = '1'
     # Light without the title's ray tracing: an estimate of indirect light and of reflections
     VICTORY_AMBIENT = '0.8'; VICTORY_AMBIENT_AIR = '1.5'; VICTORY_AMBIENT_SPECULAR = '1'
+    # (local-max, PR #82) rays miss the unbuilt structures (no purple plants); NaN/inf colours become 0 (no blobs)
+    VICTORY_BVH_MISS = '1'; VICTORY_NAN_SCRUB = '1'
     # Pixel programs keep the console's early depth test
     VICTORY_EARLY_DEPTH = '1'
     # Left out: the decal heap's defragmentation (5.6 ms of GPU a frame) and the heat-haze pass (smeared blocks)
@@ -136,6 +138,11 @@ if ($FgType -ne 'dlss' -and ($FrameGen -or -not $NoFrameGenReady)) {
 # 92 % of the card's budget, as in the runs the texture settings were measured in.
 if (-not $settings.VICTORY_TEXTURE_ROOM_PERCENT) { $settings.VICTORY_TEXTURE_ROOM_PERCENT = '92' }
 if ($fpsWanted -gt 0) { $settings.VICTORY_FRAME_INTERVAL_US = [string][int][math]::Round(1000000 / $fpsWanted) }
+# (local-max, after PR #65) The title is told the rate too: its simulation steps at least 1/rate a frame, so left at
+# its own 30 it runs N/30 times too fast at N frames a second. A cap: that rate. No cap: 59 (its "no limit" would
+# halve a per-frame scale of its own and show its scripts 1000 FPS).
+if ($fpsWanted -lt 1000) { $settings.VICTORY_FRAME_INTERVAL_MS = (1000.0 / $fpsWanted).ToString('0.###', [Globalization.CultureInfo]::InvariantCulture) }
+else { $settings.VICTORY_FRAME_INTERVAL_MS = '0'; $settings.VICTORY_TITLE_FPS = '59' }
 foreach ($k in $menu.Keys) {
     if ($k -like 'VICTORY_MENU_*') { continue }
     if ($menu[$k]) { $settings[$k] = $menu[$k] } else { $settings.Remove($k) }
