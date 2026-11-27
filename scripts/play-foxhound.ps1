@@ -96,6 +96,11 @@ $settings = @{
     VICTORY_HEAP_SYNC_AT_SUBMIT = '1'
     # Light without the title's ray tracing: an estimate of indirect light and of reflections
     VICTORY_AMBIENT = '0.8'; VICTORY_AMBIENT_AIR = '1.5'; VICTORY_AMBIENT_SPECULAR = '1'
+    # (NEXT, PR #475) a floor for that estimate, so nights and rooms no lamp reaches are not black; the creases' shade as
+    # the PR played it (F1: LIGHT FLOOR)
+    VICTORY_AMBIENT_LEAST = '0.1'; VICTORY_AMBIENT_SHADE = '0.5,0.4'
+    # (NEXT, PR #501) the 174 MB constants heap compared on the card only where shaders wrote lately (frames 4-6 % faster)
+    VICTORY_LAZY_COMPARE_MB = '64'; VICTORY_LAZY_NARROW = '1'
     # (local-max, PR #82) rays miss the unbuilt structures (no purple plants); NaN/inf colours become 0 (no blobs)
     VICTORY_BVH_MISS = '1'; VICTORY_NAN_SCRUB = '1'
     # (local-max, PR #348) wave64 compute programs with no wave32 form run paired (two console lanes a thread):
@@ -153,6 +158,16 @@ if ($fpsWanted -gt 0) { $settings.VICTORY_FRAME_INTERVAL_US = [string][int][math
 # halve a per-frame scale of its own and show its scripts 1000 FPS).
 if ($fpsWanted -lt 1000) { $settings.VICTORY_FRAME_INTERVAL_MS = (1000.0 / $fpsWanted).ToString('0.###', [Globalization.CultureInfo]::InvariantCulture) }
 else { $settings.VICTORY_FRAME_INTERVAL_MS = '0'; $settings.VICTORY_TITLE_FPS = '59' }
+# (NEXT, PR #499) worker pools for 16+ and 24+ logical processors, as `victory play` sets them (GTA6_NO_TUNE=1: not);
+# before the F1 menu's choices, which go over them.
+if ($env:GTA6_NO_TUNE -ne '1') {
+    $cpus = [Environment]::ProcessorCount
+    $settings.VICTORY_PLACED_ORDER = '1'
+    if ($cpus -ge 16) {
+        $settings.VICTORY_THIN_THREADS = '12'; $settings.VICTORY_UNDER_THREADS = '8'
+        $settings.VICTORY_LAND_THREADS = if ($cpus -ge 24) { '8' } else { '6' }
+    }
+}
 foreach ($k in $menu.Keys) {
     if ($k -like 'VICTORY_MENU_*') { continue }
     if ($menu[$k]) { $settings[$k] = $menu[$k] } else { $settings.Remove($k) }
