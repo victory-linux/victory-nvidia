@@ -1131,6 +1131,32 @@ fn meeting_mode() -> u32 {
     if super::group_sync() == 0 { 8 } else { 1 | 8 }
 }
 
+/// The ranges of a 32-bit float's magnitude bits (`x & 0x7FFFFFFF`) whose class is in the
+/// `v_cmp_class_f32` set `mask`, for one sign: the classes are, in order of magnitude, zero,
+/// denormal, normal, infinity, signalling NaN, quiet NaN; neighbours in the set join.
+fn class_runs(mask: u32, neg: bool) -> Vec<(u32, u32)> {
+    // The magnitude range of each class, and its bit for +, -.
+    const RANGES: [(u32, u32, u32, u32); 6] = [
+        (0, 0, 6, 5),
+        (1, 0x7F_FFFF, 7, 4),
+        (0x80_0000, 0x7F7F_FFFF, 8, 3),
+        (0x7F80_0000, 0x7F80_0000, 9, 2),
+        (0x7F80_0001, 0x7FBF_FFFF, 0, 0),
+        (0x7FC0_0000, 0x7FFF_FFFF, 1, 1),
+    ];
+    let mut runs: Vec<(u32, u32)> = Vec::new();
+    for (lo, hi, p, n) in RANGES {
+        if mask >> if neg { n } else { p } & 1 == 0 {
+            continue;
+        }
+        match runs.last_mut() {
+            Some(last) if last.1 + 1 == lo => last.1 = hi,
+            _ => runs.push((lo, hi)),
+        }
+    }
+    runs
+}
+
 /// Whether an instruction is an LDS access the split of a console wave orders (`split_lds`), and
 /// whether it may write (everything but `ds_read*`: atomics, `ds_append` and the like count).
 fn lds_access(inst: &Inst) -> Option<bool> {
@@ -11809,6 +11835,52 @@ impl<'a> Lower<'a> {
         })
     }
 
+    /// `v_cmp_class_f32` of the bits `x` against a constant set of classes `mask` (bit k
+    /// class k, as in [`Self::compare`]): each sign's classes are ranges of the magnitude's
+    /// bits ([`class_runs`]), so the test is a range check or two on `x & 0x7FFFFFFF` instead
+    /// of the class number.
+    fn class_k(&mut self, x: V, mask: u32) -> V {
+        let c = self.cur;
+        let magnitude = self.s.m.i32(0x7FFF_FFFF);
+        let abs = self.s.m.bin(c, Bin::And, x, magnitude);
+        let test = |l: &mut Self, runs: Vec<(u32, u32)>| -> V {
+            let mut out: Option<V> = None;
+            for (lo, hi) in runs {
+                let t = if lo == 0 && hi == 0x7FFF_FFFF {
+                    l.s.m.bool(true)
+                } else if lo == 0 {
+                    let k = l.s.m.i32(hi + 1);
+                    l.s.m.cmp(c, pred::IULT, abs, k)
+                } else if hi == 0x7FFF_FFFF {
+                    let k = l.s.m.i32(lo);
+                    l.s.m.cmp(c, pred::IUGE, abs, k)
+                } else if lo == hi {
+                    let k = l.s.m.i32(lo);
+                    l.s.m.cmp(c, pred::EQ, abs, k)
+                } else {
+                    let base = l.s.m.i32(lo);
+                    let off = l.s.m.bin(c, Bin::Sub, abs, base);
+                    let k = l.s.m.i32(hi - lo + 1);
+                    l.s.m.cmp(c, pred::IULT, off, k)
+                };
+                out = Some(match out {
+                    Some(o) => l.s.m.bin(c, Bin::Or, o, t),
+                    None => t,
+                });
+            }
+            out.unwrap_or_else(|| l.s.m.bool(false))
+        };
+        let (pos, neg) = (class_runs(mask, false), class_runs(mask, true));
+        if pos == neg {
+            return test(self, pos);
+        }
+        let p = test(self, pos);
+        let n = test(self, neg);
+        let zero = self.s.m.i32(0);
+        let negative = self.s.m.cmp(c, pred::SLT, x, zero);
+        self.s.m.select(c, negative, n, p)
+    }
+
     fn compare(&mut self, inst: &Inst, rest: &str) -> Result<(), Why> {
         let (op, ty) = rest.rsplit_once('_').ok_or("a compare")?;
         let c = self.cur;
@@ -11836,6 +11908,11 @@ impl<'a> Lower<'a> {
                     self.as_int(x)
                 };
                 let mask = self.src(inst, 1)?;
+                if !f16 && let Some((_, m)) = self.s.m.int_k(mask) {
+                    let r = self.class_k(x, m as u32);
+                    self.lane_bits_for(inst, r);
+                    return Ok(());
+                }
                 let k = |l: &mut Self, v: u32| l.s.m.i32(v);
                 let (exp_sh, sign_sh, exp_mask, mant_mask, quiet_bit) = if f16 {
                     (10, 15, 0x1F, 0x03FF, 0x0200)
@@ -14547,6 +14624,33 @@ mod tests {
         assert_eq!(code_table_start(&p, &[&computed, &fixed_inside], 0), 0);
         // Loads past the instructions only: from the lowest of them.
         assert_eq!(code_table_start(&p, &[&fixed_after], 12), 12);
+    }
+
+    #[test]
+    fn class_ranges_test_what_the_class_number_tests() {
+        // The class number as `compare` computes it for v_cmp_class_f32.
+        let class = |x: u32| -> u32 {
+            let (e, m, neg) = ((x >> 23) & 0xFF, x & 0x7F_FFFF, x >> 31 != 0);
+            if e == 0xFF && m != 0 {
+                return u32::from(x & 0x40_0000 != 0);
+            }
+            let t = if e == 0xFF { 9 } else if e == 0 { if m == 0 { 6 } else { 7 } } else { 8 };
+            if neg { 11 - t } else { t }
+        };
+        let samples = [
+            0, 1, 2, 0x7F_FFFF, 0x80_0000, 0x80_0001, 0x3F80_0000, 0x7F7F_FFFF, 0x7F80_0000,
+            0x7F80_0001, 0x7FBF_FFFF, 0x7FC0_0000, 0x7FC0_0001, 0x7FFF_FFFF,
+        ];
+        for mask in 0..1024u32 {
+            for s in samples {
+                for x in [s, s | 0x8000_0000] {
+                    let abs = x & 0x7FFF_FFFF;
+                    let runs = super::class_runs(mask, x >> 31 != 0);
+                    let got = runs.iter().any(|&(lo, hi)| lo <= abs && abs <= hi);
+                    assert_eq!(got, mask >> class(x) & 1 != 0, "mask {mask:#x} x {x:#x}");
+                }
+            }
+        }
     }
 
     #[test]
