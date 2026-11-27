@@ -346,6 +346,9 @@ struct Lower<'a> {
     fence_only: HashSet<usize>,
     /// A group barrier before every LDS access (a console wave run as two host waves).
     split_lds: bool,
+    /// With `split_lds`: the LDS accesses the host waves meet before ([`lds_conflicts`]); none
+    /// computed means every one.
+    lds_barrier_at: Option<HashSet<(usize, usize)>>,
     /// With `split_lds`, LDS accesses in lane branches: per IR block whether every lane runs
     /// it, and whether the host waves meet at its start and before its exit ([`lds_meetings`]).
     lds_meet: Option<(Vec<bool>, Vec<(bool, bool)>)>,
@@ -1126,6 +1129,104 @@ pub(super) fn wave_local(p: &Program, st: &Structured) -> Result<(), (usize, &'s
 /// `VICTORY_GROUP_SYNC=0` ([`super::group_sync`]).
 fn meeting_mode() -> u32 {
     if super::group_sync() == 0 { 8 } else { 1 | 8 }
+}
+
+/// Whether an instruction is an LDS access the split of a console wave orders (`split_lds`), and
+/// whether it may write (everything but `ds_read*`: atomics, `ds_append` and the like count).
+fn lds_access(inst: &Inst) -> Option<bool> {
+    let n = inst.name();
+    (matches!(inst.fields, Fields::Ds { .. }) && !(n.starts_with("ds_swizzle") || n.contains("permute")))
+        .then(|| !n.starts_with("ds_read"))
+}
+
+/// `VICTORY_SPLIT_LDS_EVERY=1`: a console wave run as two host waves meets before every LDS
+/// access (as before [`lds_conflicts`]). Part of the translation: the shader cache keys on it.
+fn split_lds_every() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var_os("VICTORY_SPLIT_LDS_EVERY").is_some_and(|v| v != "0"))
+}
+
+/// With a console wave run as two host waves (`split_lds`): the LDS accesses (block, index) the
+/// host waves must meet before. The console runs its wave's lanes in step, so two accesses keep
+/// their order only where one of them may write; reads after reads need no meeting, nor does
+/// the program's first access. Per point, what may have been accessed since the waves last met
+/// (bit 0 a read, bit 1 a write), joined over the ways into a block. `meets`: per IR block,
+/// and index, whether an access there is one the waves meet before at all (else it is in a lane branch and only
+/// adds to the pending set; nor does an instruction a whole-wave section lowers); `meet`: whether the waves meet at a block's start and end
+/// ([`lds_meetings`]); `waits`: whether a block's `s_barrier` waits for the group.
+fn lds_conflicts(
+    p: &Program,
+    meets: &dyn Fn(usize, usize) -> bool,
+    meet: Option<&[(bool, bool)]>,
+    waits: &dyn Fn(usize) -> bool,
+) -> HashSet<(usize, usize)> {
+    const UNSEEN: u8 = 0x80;
+    let order = crate::ir::reverse_postorder(&p.blocks);
+    let n = p.blocks.len();
+    let mut at_end = vec![UNSEEN; n];
+    let mut out = HashSet::new();
+    // The state flowing through block `b`, from `start`; with `mark`, the accesses that need a
+    // meeting are noted.
+    let run = |b: usize, start: u8, out: &mut Option<&mut HashSet<(usize, usize)>>| -> u8 {
+        let mut pending = start;
+        if meet.is_some_and(|m| m[b].0) {
+            pending = 0;
+        }
+        for (i, inst) in p.blocks[b].insts.iter().enumerate() {
+            if let Some(write) = lds_access(inst) {
+                if meets(b, i) && (pending & 2 != 0 || write && pending != 0) {
+                    if let Some(o) = out.as_mut() {
+                        o.insert((b, i));
+                    }
+                    pending = 0;
+                }
+                pending |= if write { 2 } else { 1 };
+            } else if inst.name() == "s_barrier" && waits(b) {
+                pending = 0;
+            }
+        }
+        if meet.is_some_and(|m| m[b].1) {
+            pending = 0;
+        }
+        pending
+    };
+    let entry = order.first().copied();
+    loop {
+        let mut changed = false;
+        for &b in &order {
+            let start = if Some(b) == entry && p.blocks[b].preds.is_empty() {
+                0
+            } else {
+                // (a way in from a block not yet reached says nothing yet; one from outside
+                // the order is unreachable)
+                let s = p.blocks[b].preds.iter().fold(0u8, |s, &q| {
+                    let e = at_end.get(q).copied().unwrap_or(UNSEEN);
+                    if e == UNSEEN { s } else { s | e }
+                });
+                if Some(b) == entry { 3 } else { s }
+            };
+            let end = run(b, start, &mut None);
+            if at_end[b] != end {
+                at_end[b] = end;
+                changed = true;
+            }
+        }
+        if !changed {
+            break;
+        }
+    }
+    for &b in &order {
+        let start = if Some(b) == entry {
+            if p.blocks[b].preds.is_empty() { 0 } else { 3 }
+        } else {
+            p.blocks[b].preds.iter().fold(0u8, |s, &q| {
+                let e = at_end.get(q).copied().unwrap_or(UNSEEN);
+                if e == UNSEEN { s } else { s | e }
+            })
+        };
+        run(b, start, &mut Some(&mut out));
+    }
+    out
 }
 
 /// LDS accesses of a console wave run as two host waves, where some sit in blocks that only
@@ -2228,6 +2329,7 @@ impl<'a> Lower<'a> {
             src0: None,
             console_lanes,
             split_lds,
+            lds_barrier_at: None,
             lds_meet,
             local: exchange.is_some() && LOCAL_WAVES.get(),
             local_ok: false,
@@ -2954,6 +3056,31 @@ impl<'a> Lower<'a> {
         }
         self.cur = self.s.entry;
         self.find_sections();
+        if self.split_lds && !split_lds_every() && super::group_sync() != 0 {
+            let all = self.lds_meet.as_ref().map(|(all, _)| all.clone());
+            let meet = self.lds_meet.as_ref().map(|(_, meet)| meet.clone());
+            let fence_only = &self.fence_only;
+            let no_barrier = &self.no_barrier;
+            let waits = |b: usize| {
+                !no_barrier.contains(&b)
+                    && match super::group_sync() {
+                        1 => !fence_only.contains(&b),
+                        _ => true,
+                    }
+            };
+            let sections = &self.sections;
+            let inside = |b: usize, i: usize| {
+                sections
+                    .get(&b)
+                    .is_some_and(|s| s.iter().any(|(&start, sec)| start < i && i < sec.end))
+            };
+            // (an access left unordered meets nobody: it only adds to what is pending)
+            let unordered = &self.lds_unordered;
+            let meets = |b: usize, i: usize| {
+                all.as_ref().is_none_or(|all| all[b]) && !inside(b, i) && !unordered.contains(&(b, i))
+            };
+            self.lds_barrier_at = Some(lds_conflicts(p, &meets, meet.as_deref(), &waits));
+        }
         self.inputs()?;
         // (the paired form: the other console lane's inputs too)
         if self.twin.is_some() {
@@ -6675,6 +6802,7 @@ impl<'a> Lower<'a> {
             && !(name.starts_with("ds_swizzle") || name.contains("permute"))
             && self.lds_meet.as_ref().is_none_or(|(all, _)| all[b])
             && !self.lds_unordered.contains(&(b, i))
+            && self.lds_barrier_at.as_ref().is_none_or(|at| at.contains(&(b, i)))
         {
             if self.lds_looped.contains(&(b, i)) {
                 // (in a loop the host waves take each on its own: a fence, no wait)
@@ -14401,6 +14529,37 @@ mod tests {
         assert_eq!(code_table_start(&p, &[&computed, &fixed_inside], 0), 0);
         // Loads past the instructions only: from the lowest of them.
         assert_eq!(code_table_start(&p, &[&fixed_after], 12), 12);
+    }
+
+    #[test]
+    fn split_waves_meet_only_between_lds_accesses_of_which_one_writes() {
+        const WRITE: [u32; 2] = [0xD834_0000, 0x0000_0100]; // ds_write_b32 v0, v1
+        const READ: [u32; 2] = [0xD8D8_0000, 0x0200_0000]; // ds_read_b32 v2, v0
+        const BARRIER: u32 = 0xBF8A_0000; // s_barrier
+        let mut words = Vec::new();
+        for w in [WRITE, READ, READ, WRITE, READ] {
+            words.extend(w);
+        }
+        words.push(BARRIER);
+        words.extend(READ);
+        words.extend(READ);
+        words.push(S_ENDPGM);
+        let code: Vec<_> = words.into_iter().flat_map(u32::to_le_bytes).collect();
+        let p = ir::build(&code, true, 8).unwrap();
+        let at: Vec<usize> = (0..p.blocks[0].insts.len()).collect();
+        let names: Vec<&str> = at.iter().map(|&i| p.blocks[0].insts[i].name()).collect();
+        assert_eq!(names[..6], ["ds_write_b32", "ds_read_b32", "ds_read_b32", "ds_write_b32", "ds_read_b32", "s_barrier"]);
+        let all = |_: usize, _: usize| true;
+        let need = super::lds_conflicts(&p, &all, None, &|_| true);
+        let mut need: Vec<_> = need.into_iter().collect();
+        need.sort_unstable();
+        // Not the first access, nor a read after reads, nor reads after a barrier that waits.
+        assert_eq!(need, [(0, 1), (0, 3), (0, 4)]);
+        // A barrier that does not wait orders nothing.
+        let mut need: Vec<_> = super::lds_conflicts(&p, &all, None, &|_| false).into_iter().collect();
+        need.sort_unstable();
+        assert_eq!(need, [(0, 1), (0, 3), (0, 4)]);
+        // (the reads after the barrier follow reads only: still none)
     }
 
     #[test]
