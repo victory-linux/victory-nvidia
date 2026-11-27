@@ -329,6 +329,26 @@ pub fn rdna_float() -> u32 {
     })
 }
 
+/// On a host that is not AMD RDNA (NVIDIA): which of [`rdna`]'s float shortcuts are taken
+/// anyway, those whose only difference from the console is the sign of a zero result:
+/// [`rdna::LEGACY`] (a legacy product of finite factors is a plain one, where the console's
+/// 0 × -x is +0), [`rdna::MAX_MIN`] (the host's FMax/FMin of two zeros of different signs)
+/// and [`rdna::MED3`] (a clamp between two constants as min(max())). Never [`rdna::FRACT`]
+/// (other hosts' fract may give 1.0). `VICTORY_HOST_FLOAT`: a set of those bits (decimal or
+/// `0x` hex); unset or `0`, none (every result as the console's, bit for bit); `7` all three.
+/// Off by default: over the title's 21,815 known programs it saves 2% of the instructions
+/// (the bound ones: 18.93M -> 18.55M), for results whose zero may have the other sign.
+///
+/// Part of the translation: the shader cache keys on it ([`host_settings`]).
+pub fn host_float() -> u32 {
+    const ZERO_SIGN: u32 = rdna::LEGACY | rdna::MAX_MIN | rdna::MED3;
+    static BITS: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
+    *BITS.get_or_init(|| {
+        let value = std::env::var("VICTORY_HOST_FLOAT").ok();
+        parse_set(value.as_deref(), 0, ZERO_SIGN)
+    })
+}
+
 /// The bits of [`rdna_float`].
 pub mod rdna {
     /// `v_max_f32` and the like: the host's FMax and FMin, without the code
