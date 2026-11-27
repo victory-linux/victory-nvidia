@@ -37,6 +37,15 @@ profile, 2560x1440, DLSS Quality, frame generation off.
 | DLSS Super Resolution | works (Streamline through dxvk-nvapi) |
 | DLSS Frame Generation 2x | works (frames shown 2 for 1), not used by default |
 
+**VRAM is the limit on a 16 GB card.** In the cell the card holds 14.5-15.9 GB (about 2.3 GB of it
+the desktop's). Sessions that reach ~15.5 GB fall from ~20 ms to 100-200 ms on the card a frame
+(NVIDIA's Linux driver moving memory into the PC's), and one at 15.9 GB ended on a failed
+`vkAllocateMemory`; sessions at ~14.5 GB stay normal. The layer's texture line does not stop it:
+under vkd3d-proton the use the system reports to the layer is about 4 GB under what the card holds,
+and a cap on texture copies (`VICTORY_TEXTURE_BUDGET_MB=5000`) left the card as full. Closing
+programs that hold VRAM (video players, browsers, screen recorders) helps. Finding what fills the
+card is the current work.
+
 Where the frame goes in the cell (about 45 ms): the thread that prepares submissions is the wall
 (~25-30 ms of work, plus waits on the card), the card ~10-15 ms. Same as the upstream authors
 measured on Windows (`docs/findings.md`).
