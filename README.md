@@ -1,3 +1,90 @@
+# VIctory-NVIDIA-NEXT
+
+A fork of [trustno1-coder/VIctory-NVIDIA](https://github.com/trustno1-coder/VIctory-NVIDIA). It stays close to upstream. On top it carries open upstream pull requests that tested well here, and launcher settings measured on an RTX 5070 Ti.
+
+- **Upstream is the source of new work.** New commits and pull requests are checked on [trustno1-coder/VIctory-NVIDIA](https://github.com/trustno1-coder/VIctory-NVIDIA/pulls) and merged here one by one, after a build, the tests and a play test.
+- **There are no releases of this fork.** Build it from source (below). The upstream README further down links to upstream's releases, which do not carry the changes listed here.
+- The upstream `main` this fork was cut from (`64d4931`) is kept as the branch [`upstream-main`](../../tree/upstream-main). It is not merged yet (see "Not merged yet").
+
+## What is on top of upstream
+
+Upstream base: `df2daaf` (v2026.11.27.6 plus launch fixes).
+
+| From | What | Notes |
+| --- | --- | --- |
+| upstream PR #145 | AVX2 page comparisons | |
+| upstream PR #81 | pipeline library saves | |
+| upstream PR #168 | texture catch-up, 64 ms | |
+| upstream PR #169 | the game writes its log itself, not through a PowerShell pipe | |
+| upstream PR #45 | wave32 water transmission tiles | only with `VICTORY_WATER_LIGHT=1` |
+| upstream PR #82 | `VICTORY_BVH_MISS` (no purple plants) and `VICTORY_NAN_SCRUB` | both on in `play-foxhound.ps1` |
+| this fork | the title is told the frame rate | game speed is right above 30 FPS (`VICTORY_FRAME_INTERVAL_MS` from the cap; after upstream PR #65) |
+| upstream PR #348 | paired Wave64 form for wave64 compute programs no wave32 form takes | `VICTORY_WAVE_PAIRS=1`, on in `play-foxhound.ps1`. Meshlet triangle culling (`6b82bc7d`) and water transmission (`6871d6e4`) now run; "no wave32 lowering" is gone |
+| upstream PR #394 | reclaim unmapped host textures under host memory pressure; 2 spare pool blocks instead of 64 | `VICTORY_HOST_TEXTURE_SWEEP=0` restores the old policy |
+| upstream PR #340 | sweep behind flights every 15 s while memory is not pressed | removes a 36-100 ms frame every 1.5 s |
+| upstream PR #341 | frame-time spread in the log (median, p95, p99, frames over 50/100 ms) | target `victory_gpu::frame_times` |
+| upstream PR #342 (applied by hand) | `VICTORY_CARD_AWAKE` and `VICTORY_RELAY` off, `VICTORY_POOL_SMALL` at its default | measured on an RTX 5070 Ti: 27 -> 31 fps, less VRAM |
+| upstream PR #428 (2 of 3 commits) | reflections' miss program left out for opaque and transparent surfaces (no white grain on floors); the frame-generation card limit also when off | `VICTORY_RAYMISS_KEEP=1` restores the old behaviour. Its NaN-scrub port is left out: #82 already has it |
+
+## Tested on
+
+Ryzen 7 9800X3D, GeForce RTX 5070 Ti 16 GB (driver 621.24), 31 GB RAM, Windows 11 (26300), 3440x1440 @ 164 Hz. Title build 1.0.2.1, Series S profile, DLSS Quality, DLSS frame generation 2x, 30 FPS cap (F1), release build with `-C target-cpu=native`, every pipeline preloaded.
+
+| Measured | Before #348/#394 | With them (`c69c6ca`) |
+| --- | --- | --- |
+| median fps (5 s lines in play) | 21.3 | 27.5 (often at the 30 cap) |
+| fps at 5,000-7,000 draws | 20.9 | 22.4 |
+| 5 s lines with pipelines being made | 11 of 170 | 0 |
+| draws dropped while pipelines are made (p90 per frame) | 2,309 | 274 |
+| `victory.exe` private memory | n/a | 25 GB after 2.5 min, then +0.15 GB/min |
+
+## Build and run
+
+```powershell
+cargo build --release --locked -p victory
+```
+
+Point `victory.toml` (copied from `victory.example.toml`) at your own dump. Then preload once per build. This takes about 10 minutes here and only has to be redone when the shaders change:
+
+```powershell
+.\scripts\play-foxhound.ps1 -Exe <your dump>\game_scarlett_master.exe -Res 1440 -Dlss quality -SeriesS -FgType dlss -Preload
+```
+
+To play, run the same command without `-Preload`. Frame generation on an RTX 50: add `-FrameGen -FrameGenX 2` (up to 6), and `-Fps <cap>`.
+
+F1 menu, worth knowing:
+- **FRAME GEN TYPE: DLSS.** A restart from the F1 menu reads only the saved settings. With AUTO saved there, it also turned on FSR 3 frame generation, which has no files here, and the card was removed about 50 s later.
+- **WATER LIGHT:** ON gives the green water and its dark blocks; OFF has no dark blocks.
+- **LIGHT ESTIMATE / REFLECTION ESTIMATE:** the stand-in for the title's ray-traced light (`crates/victory-gpu/src/ambient.rs`). It is worked out from what is on screen, so at night vegetation beside bright lamps can flicker, and the light drops when the lamps leave the picture.
+
+## Keeping up with upstream
+
+```powershell
+git remote add upstream https://github.com/trustno1-coder/VIctory-NVIDIA.git
+git fetch upstream
+git fetch upstream pull/<number>/head:pr-<number>
+git merge-tree --write-tree --name-only main pr-<number>   # conflicts?
+git merge pr-<number>
+```
+
+A pull request that changes `crates/victory-shader` (or the shader cache key) needs a new preload.
+
+## Not merged yet
+
+- **upstream `64d4931`**: water light on by default, DualShock 4 pads, the F1 menu saves at once, long-session memory, memory switches. It conflicts with #348/#45/#82 in `shader_cache.rs`, `emit/host.rs` and `emit/lower.rs`. It is kept as the branch `upstream-main`.
+- upstream PR #326 (wave32 water tile slots): it overlaps #45 and conflicts in `emit/mod.rs`.
+- upstream PR #339 (pagefile growth counted as commit left): it may weaken #394's reclaim on a PC with little free RAM.
+
+## Known issues here
+
+- Compute pipeline `7f61193d2c0e5f22` is refused by the driver (`0x8007000E`) in every run.
+- With ray tracing off, about 240 draws a frame are the structure builder's stages left out on purpose. The frame line counts them as "dropped without a host pipeline".
+- Memory: about 25 GB private plus shared sections on a 31 GB PC. Windows grows the pagefile. Upstream issue #191 tracks the long-session growth.
+
+---
+
+*Everything below is the upstream README of [trustno1-coder/VIctory-NVIDIA](https://github.com/trustno1-coder/VIctory-NVIDIA), unchanged.*
+
 # VIctory on NVIDIA
 
 > **Reporting a problem?** Please attach **both** logs from the run that went
