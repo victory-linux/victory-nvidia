@@ -5,7 +5,7 @@
 //! the module a thread wrote last are read with [`take`]. The `translate`
 //! command writes them as a table (see `apps/victory/src/translate.rs`).
 
-use super::{Cast, Module, Op, Tag, Term, V};
+use super::{Cast, Const, Module, Op, Tag, Term, V};
 use std::cell::RefCell;
 
 /// The kinds, in the order of [`Census::counts`].
@@ -83,6 +83,12 @@ pub(crate) fn note(m: &Module, bitcode: &[u8]) {
     }
     let c = m.census();
     WRITTEN.with(|l| l.borrow_mut().push((bitcode.len(), fnv(bitcode), c)));
+    // `VICTORY_SHADER_DUMP=<folder>`: each counted module's instructions as text, by the
+    // hash of its bitcode.
+    if let Some(dir) = std::env::var_os("VICTORY_SHADER_DUMP") {
+        let path = std::path::Path::new(&dir).join(format!("{:016x}.txt", fnv(bitcode)));
+        let _ = std::fs::write(path, m.dump());
+    }
 }
 
 fn kind(name: &str) -> usize {
@@ -170,5 +176,60 @@ impl Module {
             }
         }
         c
+    }
+}
+
+impl Module {
+    /// The instructions of the blocks [`Module::write`] writes, as text (a diagnostic).
+    fn dump(&self) -> String {
+        use std::fmt::Write;
+        let live = self.live();
+        let val = |v: V| -> String {
+            match v {
+                V::Inst(i) => format!("%{i}"),
+                V::Func(f) => format!("@{}", self.funcs[f as usize].name),
+                V::Global(g) => format!("@g{g}"),
+                V::Const(c) => match &self.consts[c as usize].1 {
+                    Const::Int(n) => format!("{n}"),
+                    Const::Float(b) => format!("{}f", f32::from_bits(*b)),
+                    Const::Undef => "undef".into(),
+                    Const::Aggregate(_) => format!("agg{c}"),
+                },
+            }
+        };
+        let mut out = String::new();
+        for (b, blk) in self.blocks.iter().enumerate() {
+            let _ = writeln!(out, "b{b}:");
+            for &i in blk.phis.iter().filter(|&&i| live[i as usize]).chain(&blk.body) {
+                let tag = match self.tags.get(&i) {
+                    Some(t) => format!("  ; {t:?}"),
+                    None => String::new(),
+                };
+                let text = match &self.insts[i as usize].op {
+                    Op::Bin(o, a, c) => format!("{o:?} {}, {}", val(*a), val(*c)),
+                    Op::Cast(o, a) => format!("{o:?} {}", val(*a)),
+                    Op::Cmp(p, a, c) => format!("cmp{p} {}, {}", val(*a), val(*c)),
+                    Op::Select(c, a, d) => format!("select {}, {}, {}", val(*c), val(*a), val(*d)),
+                    Op::Extract(a, n) => format!("extract {}, {n}", val(*a)),
+                    Op::Call(f, args) => format!(
+                        "call {}({})",
+                        self.funcs[*f as usize].name,
+                        args.iter().map(|&a| val(a)).collect::<Vec<_>>().join(", ")
+                    ),
+                    Op::Phi(ins) => format!(
+                        "phi {}",
+                        ins.iter().map(|(v, b)| format!("[{}, b{b}]", val(*v))).collect::<Vec<_>>().join(" ")
+                    ),
+                    Op::Gep(_, p, ix) => format!("gep {} {:?}", val(*p), ix.iter().map(|&a| val(a)).collect::<Vec<_>>()),
+                    Op::Load(p) => format!("load {}", val(*p)),
+                    Op::Store(p, v) => format!("store {}, {}", val(*p), val(*v)),
+                    Op::AtomicRmw(o, p, v) => format!("atomic {o:?} {}, {}", val(*p), val(*v)),
+                    Op::CmpXchg(p, a, c) => format!("cmpxchg {}, {}, {}", val(*p), val(*a), val(*c)),
+                };
+                let _ = writeln!(out, "  %{i} = {text}{tag}");
+            }
+            let _ = writeln!(out, "  {:?}", blk.term);
+        }
+        out
     }
 }

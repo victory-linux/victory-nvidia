@@ -99,6 +99,8 @@ mod permlane_tests;
 mod rect;
 mod sampler;
 mod shader;
+#[cfg(test)]
+mod perf_corpus;
 mod threading;
 #[cfg(windows)]
 pub mod validator;
