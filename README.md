@@ -25,6 +25,14 @@ Upstream base: `64d4931` (water light on by default, DualShock 4 pads, the F1 me
 | upstream PR #341 | frame-time spread in the log (median, p95, p99, frames over 50/100 ms) | target `victory_gpu::frame_times` |
 | upstream PR #342 (applied by hand) | `VICTORY_CARD_AWAKE` and `VICTORY_RELAY` off, `VICTORY_POOL_SMALL` at its default | measured on an RTX 5070 Ti: 27 -> 31 fps, less VRAM |
 | upstream PR #428 (2 of 3 commits) | reflections' miss program left out for opaque and transparent surfaces (no white grain on floors); the frame-generation card limit also when off | `VICTORY_RAYMISS_KEEP=1` restores the old behaviour. Its NaN-scrub port is left out: #82 already has it |
+| upstream PR #425 | clippy clean; the two indirect budget tests follow `VICTORY_INDIRECT_REST` | tests only, no change in what the game runs |
+| upstream PR #475 | a floor for the light estimate (`VICTORY_AMBIENT_LEAST`): nights and rooms no lamp reaches are not black | on in `play-foxhound.ps1` at `0.1`, with `VICTORY_AMBIENT_SHADE=0.5,0.4`; F1: LIGHT FLOOR |
+| upstream PR #501 | the 174 MB constants heap compared on the card only where shaders wrote lately | `VICTORY_LAZY_COMPARE_MB=64` and `VICTORY_LAZY_NARROW=1`, on in `play-foxhound.ps1`; frames 4-6 % faster upstream |
+| upstream PR #497 | a slow pipeline is waited for once, not 500 ms every frame | on (`VICTORY_PIPELINE_WAIT_ONCE=0`: as before) |
+| upstream PR #498 | hot-path scratch allocations removed (relay merge, send, refresh front) | |
+| upstream PR #469 | the write-watch's ranges asked ahead searched by binary search | `VICTORY_DESC_MEMCPY` and `VICTORY_LIST_CACHE` stay off |
+| upstream PR #482 | keyboard and mouse: PC layout by default (WASD, F vehicle, mouse look), remapping page on F2 | see "Keyboard and mouse" below |
+| upstream PR #499 | worker pools for 16+ and 24+ logical CPUs (`victory play`) | the same values in `play-foxhound.ps1`: `VICTORY_PLACED_ORDER=1`, THIN 12, UNDER 8, LAND 6 (8 on 24+); `GTA6_NO_TUNE=1`: not |
 
 ## Tested on
 
@@ -73,7 +81,7 @@ A pull request that changes `crates/victory-shader` (or the shader cache key) ne
 
 ## Not merged yet
 
-- upstream PR #326 (wave32 water tile slots): it overlaps #45 and conflicts in `emit/mod.rs`.
+- upstream PR #326 (wave32 water tile slots): it overlaps #45 and conflicts in `emit/mod.rs`. Since the `64d4931` merge the water shows no tiles here, so it is not needed for now.
 - upstream PR #339 (pagefile growth counted as commit left): it may weaken #394's reclaim on a PC with little free RAM.
 
 ## Known issues here
