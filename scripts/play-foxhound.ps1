@@ -95,6 +95,9 @@ $settings = @{
     VICTORY_AMBIENT = '0.8'; VICTORY_AMBIENT_AIR = '1.5'; VICTORY_AMBIENT_SPECULAR = '1'
     # (local-max, PR #82) rays miss the unbuilt structures (no purple plants); NaN/inf colours become 0 (no blobs)
     VICTORY_BVH_MISS = '1'; VICTORY_NAN_SCRUB = '1'
+    # (local-max, PR #348) wave64 compute programs with no wave32 form run paired (two console lanes a thread):
+    # meshlet triangle culling 6b82bc7d and the water transmission program, dropped before
+    VICTORY_WAVE_PAIRS = '1'
     # Pixel programs keep the console's early depth test
     VICTORY_EARLY_DEPTH = '1'
     # Left out: the decal heap's defragmentation (5.6 ms of GPU a frame) and the heat-haze pass (smeared blocks)
