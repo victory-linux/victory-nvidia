@@ -1263,7 +1263,7 @@ extern "system" fn desc(this: This, out: *mut QueueDesc) {
 /// The queue methods by their slot in older titles' queues (the 2020-era
 /// layout): IUnknown 3, object 4, device child 1, queue 26 (12 as on PC,
 /// then console ones).
-const METHODS: [(usize, *const ()); 15] = [
+const METHODS: [(usize, *const ()); 17] = [
     (0, query as *const ()),
     (2, release as *const ()),
     (7, object::parent_device as *const ()), // 0x38
@@ -1279,6 +1279,11 @@ const METHODS: [(usize, *const ()); 15] = [
     (30, present as *const ()),              // 0xf0
     (33, execute_x as *const ()),            // 0x108
     (32, signal2_x as *const ()),            // 0x100
+    // Suspend and resume (0xb8/0xc0 in the newer layout), called as the
+    // title is suspended or ends: nothing of ours runs on the queue then
+    // that they would have to hold.
+    (21, object::ignore as *const ()), // 0xa8 (newer: 0xb8 suspend)
+    (22, object::ignore as *const ()), // 0xb0 (newer: 0xc0 resume)
 ];
 
 /// Newer titles' queues have two more methods before Signal, which moved
