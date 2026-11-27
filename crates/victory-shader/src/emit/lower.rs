@@ -4583,6 +4583,12 @@ impl<'a> Lower<'a> {
         if host_rdna() & super::rdna::MAX_MIN != 0 {
             return r;
         }
+        // Exact as it is where the two cannot be zeros of either sign: a value with itself, or
+        // with a constant that is not a zero (after avatarmanz/VIctory-7900XTX#190).
+        let not_zero = |l: &Self, x: V| l.s.m.float_k(x).is_some_and(|k| k != 0.0);
+        if a == b || not_zero(self, a) || not_zero(self, b) {
+            return r;
+        }
         let (ia, ib) = (self.as_int(a), self.as_int(b));
         let either = self.s.m.bin(c, Bin::Or, ia, ib);
         let magnitude = self.s.m.i32(0x7FFF_FFFF);
@@ -4716,9 +4722,11 @@ impl<'a> Lower<'a> {
     /// is the smallest number among them).
     fn med3(&mut self, a: V, b: V, third: V) -> V {
         let c = self.cur;
-        // Between two constants in order: the lower one for a NaN either way.
-        if host_rdna() & super::rdna::MED3 != 0 {
-            let k = [a, b, third].map(|x| self.s.m.float_k(x));
+        // Between two constants in order: the lower one for a NaN either way. Exact on every
+        // host where neither constant is a zero (no maximum or minimum of two zeros).
+        let k = [a, b, third].map(|x| self.s.m.float_k(x));
+        let zero_k = k.iter().flatten().any(|&k| k == 0.0);
+        if host_rdna() & super::rdna::MED3 != 0 || !zero_k {
             let ordered = match k {
                 [None, Some(x), Some(y)] => Some((a, b, third, x, y)),
                 [Some(x), None, Some(y)] => Some((b, a, third, x, y)),
@@ -4809,6 +4817,16 @@ impl<'a> Lower<'a> {
     /// `0 × anything = 0`, as in D3D9.
     fn legacy_mul(&mut self, a: V, b: V) -> V {
         let c = self.cur;
+        // Exact on every host (after fxceless/victory-fork#1386): a factor that is a zero
+        // gives +0 whatever the other; a square is never a zero times anything else (-0 × -0
+        // is +0, as is the rule's).
+        let zero_k = |l: &Self, x: V| l.s.m.float_k(x) == Some(0.0);
+        if zero_k(self, a) || zero_k(self, b) {
+            return self.s.m.f32(0);
+        }
+        if a == b {
+            return self.s.m.bin(c, Bin::Mul, a, b);
+        }
         if host_rdna() & super::rdna::LEGACY != 0 {
             let m = self.s.m.bin(c, Bin::Mul, a, b);
             let zero = self.s.m.f32(0);
