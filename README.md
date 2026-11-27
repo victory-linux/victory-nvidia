@@ -4,11 +4,11 @@ A fork of [trustno1-coder/VIctory-NVIDIA](https://github.com/trustno1-coder/VIct
 
 - **Upstream is the source of new work.** New commits and pull requests are checked on [trustno1-coder/VIctory-NVIDIA](https://github.com/trustno1-coder/VIctory-NVIDIA/pulls) and merged here one by one, after a build, the tests and a play test.
 - **There are no releases of this fork.** Build it from source (below). The upstream README further down links to upstream's releases, which do not carry the changes listed here.
-- The upstream `main` this fork was cut from (`64d4931`) is kept as the branch [`upstream-main`](../../tree/upstream-main). It is not merged yet (see "Not merged yet").
+- The upstream `main` this fork was cut from (`64d4931`) is also kept as the branch [`upstream-main`](../../tree/upstream-main).
 
 ## What is on top of upstream
 
-Upstream base: `df2daaf` (v2026.11.27.6 plus launch fixes).
+Upstream base: `64d4931` (water light on by default, DualShock 4 pads, the F1 menu saves at once, long-session memory, memory switches). It was merged by hand: in `emit/lower.rs` the paired form of #348 keeps its own LDS bounds, and the other forms take upstream's new LDS bounds (`VICTORY_LDS_BOUNDS`). The shader cache key has both sets of switches.
 
 | From | What | Notes |
 | --- | --- | --- |
@@ -54,7 +54,7 @@ To play, run the same command without `-Preload`. Frame generation on an RTX 50:
 
 F1 menu, worth knowing:
 - **FRAME GEN TYPE: DLSS.** A restart from the F1 menu reads only the saved settings. With AUTO saved there, it also turned on FSR 3 frame generation, which has no files here, and the card was removed about 50 s later.
-- **WATER LIGHT:** ON gives the green water and its dark blocks; OFF has no dark blocks.
+- **WATER LIGHT:** on by default since upstream `64d4931`, which keeps 64-lane water programs together on 32-lane waves (no dark blocks). `VICTORY_WATER_LIGHT=0` leaves it out.
 - **LIGHT ESTIMATE / REFLECTION ESTIMATE:** the stand-in for the title's ray-traced light (`crates/victory-gpu/src/ambient.rs`). It is worked out from what is on screen, so at night vegetation beside bright lamps can flicker, and the light drops when the lamps leave the picture.
 
 ## Keeping up with upstream
@@ -71,7 +71,6 @@ A pull request that changes `crates/victory-shader` (or the shader cache key) ne
 
 ## Not merged yet
 
-- **upstream `64d4931`**: water light on by default, DualShock 4 pads, the F1 menu saves at once, long-session memory, memory switches. It conflicts with #348/#45/#82 in `shader_cache.rs`, `emit/host.rs` and `emit/lower.rs`. It is kept as the branch `upstream-main`.
 - upstream PR #326 (wave32 water tile slots): it overlaps #45 and conflicts in `emit/mod.rs`.
 - upstream PR #339 (pagefile growth counted as commit left): it may weaken #394's reclaim on a PC with little free RAM.
 
