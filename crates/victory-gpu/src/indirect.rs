@@ -357,6 +357,14 @@ fn make_from(device: &ID3D12Device, source: &str) -> windows::core::Result<Clamp
     }
 }
 
+/// Whether the argument clamp and the batched clamp build on `device` (for
+/// the host's test that every runtime shader of ours builds).
+#[cfg(test)]
+pub(crate) fn clamps_build(device: &ID3D12Device) -> windows::core::Result<()> {
+    make_from(device, SOURCE)?;
+    make_from(device, batch::SOURCE).map(drop)
+}
+
 /// Minimum record byte stride for a supported PC indirect argument `kind`.
 fn min_stride(kind: u32) -> Option<u32> {
     match kind {

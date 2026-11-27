@@ -105,6 +105,13 @@ fn pass(host: &Host) -> Option<&'static Pass> {
     .as_ref()
 }
 
+/// Whether the scatter builds (for the host's test that every runtime
+/// shader of ours builds).
+#[cfg(test)]
+pub(super) fn builds(host: &Host) -> bool {
+    pass(host).is_some()
+}
+
 /// Memory a submission's sends come from, mapped.
 pub(super) struct Memory {
     buffer: ID3D12Resource,

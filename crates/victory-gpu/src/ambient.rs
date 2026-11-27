@@ -583,6 +583,13 @@ fn make(device: &ID3D12Device, buffer: impl Fn(u64) -> Option<ID3D12Resource>) -
     })
 }
 
+/// Whether the passes build on `device` (for the host's test that every
+/// runtime shader of ours builds).
+#[cfg(test)]
+pub(crate) fn builds(device: &ID3D12Device, buffer: impl Fn(u64) -> Option<ID3D12Resource>) -> windows::core::Result<()> {
+    make(device, buffer).map(drop)
+}
+
 fn pass() -> Option<&'static Pass> {
     static PASS: OnceLock<Option<Pass>> = OnceLock::new();
     PASS.get_or_init(|| {

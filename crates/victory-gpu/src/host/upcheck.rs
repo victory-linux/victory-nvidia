@@ -90,6 +90,13 @@ fn pass(host: &Host) -> Option<&'static Pass> {
     .as_ref()
 }
 
+/// Whether the check builds (for the host's test that every runtime shader
+/// of ours builds).
+#[cfg(test)]
+pub(super) fn builds(host: &Host) -> bool {
+    pass(host).is_some()
+}
+
 /// A piece a refresh took: its offset in the copy, what the CPU's side held
 /// and what it holds now.
 pub(crate) struct Taken {

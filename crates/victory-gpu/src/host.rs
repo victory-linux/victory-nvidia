@@ -1956,6 +1956,56 @@ fn shader_visibility(v: &str) -> Option<D3D12_SHADER_VISIBILITY> {
     })
 }
 
+/// Every runtime shader of ours compiles with the host's compiler and the
+/// host makes its pipeline with the root signature it declares. Under Wine
+/// the compiler is Wine's `D3DCompile`, which ignores `[RootSignature]`,
+/// has no `Load*` / `Interlocked*` methods on `RWByteAddressBuffer`, no
+/// `isnan` / `isinf` and stops at `[allow_uav_condition]`: a shader that
+/// uses any of them fails here.
+#[cfg(test)]
+mod wine_shader_tests {
+    use super::*;
+
+    #[test]
+    fn every_runtime_shader_builds_under_wine() {
+        let Some(host) = host() else {
+            return;
+        };
+        let mut failed = Vec::new();
+        let mut check = |what: &str, made: windows::core::Result<()>| {
+            if let Err(e) = made {
+                failed.push(format!("{what}: {e}"));
+            }
+        };
+        check("card compare", host.make_card_work().map(drop));
+        for steps in [false, true] {
+            check("depth plane", PlanePass::make(steps, DXGI_FORMAT_D32_FLOAT).map(drop));
+        }
+        check("two-plane composer", crate::compose::Composer::new(host, DXGI_FORMAT_R8G8B8A8_UNORM).map(drop));
+        check("ambient light", crate::ambient::builds(&host.device, |bytes| host.uav_buffer(bytes)));
+        check("argument clamps", crate::indirect::clamps_build(&host.device));
+        let empty = || Err(windows::core::Error::empty());
+        check("send scatter", if send::builds(host) { Ok(()) } else { empty() });
+        check("upload check", if upcheck::builds(host) { Ok(()) } else { empty() });
+        check(
+            "awake count",
+            compile(awake::COUNT, windows::core::s!("main"), windows::core::s!("cs_5_1")).and_then(|code| {
+                let root = declared_root_signature(&host.device, awake::COUNT, &code, "awake count")?;
+                // SAFETY: the code and root signature live through the call.
+                unsafe {
+                    host.device.CreateComputePipelineState::<ID3D12PipelineState>(&D3D12_COMPUTE_PIPELINE_STATE_DESC {
+                        pRootSignature: std::mem::transmute_copy(&root),
+                        CS: D3D12_SHADER_BYTECODE { pShaderBytecode: code.as_ptr().cast(), BytecodeLength: code.len() },
+                        ..Default::default()
+                    })
+                }
+                .map(drop)
+            }),
+        );
+        assert!(failed.is_empty(), "shaders of ours that do not build: {failed:#?}");
+    }
+}
+
 #[cfg(test)]
 mod declared_tests {
     use super::{DeclaredRootParam, declared};
