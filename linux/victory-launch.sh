@@ -8,6 +8,7 @@
 # VICTORY_WORK      where the Wine prefix and logs live (default ~/.local/share/victory-nvidia).
 # VICTORY_EXE       which exe in VICTORY_GAME_DIR to run (default victory.exe).
 # PROTONPATH        the Proton to use (default: Proton-CachyOS from the system package).
+# VICTORY_NO_FG=1   frame generation not made ready (more VRAM free; F1 cannot turn it on).
 # --no-enter        do not press Enter at the profile screen.
 set -u
 HERE="$(cd "$(dirname "$(readlink -f "$0")")" && pwd)"
@@ -45,7 +46,7 @@ ensure_setting() {   # ensure_setting NAME VALUE: adds NAME=VALUE if NAME is not
 ensure_setting VICTORY_LEAVE_OUT 02384a60fda6f2d0,731a39171b568298
 # Textures at 65 % of the VRAM budget (the launcher's default is 86): NVIDIA's Linux driver copes
 # badly with VRAM oversubscription (runs at 4 fps, 150 ms on the GPU); with this margin and frame
-# generation not made ready (--no-framegen-ready below), no more oversubscription.
+# generation not made ready (VICTORY_NO_FG=1 below), less oversubscription.
 ensure_setting VICTORY_TEXTURE_ROOM_PERCENT 65
 # No warm-up restart on a new version's first start: under umu the original process's exit ends
 # the Proton session and kills the restarted game.
@@ -68,7 +69,12 @@ done
 cd "$GAME_DIR" || exit 1
 previous_log=$(ls -t "$LOGDIR"/*.log 2>/dev/null | head -1)
 EXE=${VICTORY_EXE:-victory.exe}
-umu-run "./$EXE" play game_scarlett_master.exe --no-framegen-ready "${ARGS[@]}" > "$RUNLOG" 2>&1 &
+# Frame generation is made ready by default, so that the F1 menu (FRAME GENERATION) can turn it on.
+# VICTORY_NO_FG=1: not made ready (a little more VRAM free; the menu cannot turn it on then, not even
+# after "SAVE AND RESTART", which passes --no-framegen-ready on).
+FG_ARGS=()
+[ "${VICTORY_NO_FG:-0}" = 1 ] && FG_ARGS=(--no-framegen-ready)
+umu-run "./$EXE" play game_scarlett_master.exe "${FG_ARGS[@]}" "${ARGS[@]}" > "$RUNLOG" 2>&1 &
 GAME_PID=$!
 
 # Start-up: loads, the profile screen ("press Enter"), the intro cinematic, the world. The profile
