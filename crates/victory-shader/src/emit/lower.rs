@@ -5384,11 +5384,24 @@ impl<'a> Lower<'a> {
         Ok(())
     }
 
+    /// `VICTORY_RAW_BOUNDS` (on unless `0`): buffer offsets and indices are
+    /// bounded below 2 GiB ([`Self::bound_raw_offset`] and its kin). Off,
+    /// they go to the host as the program computes them, as before
+    /// Marvisak/VIctory#542 (about 7% fewer instructions over the title's
+    /// programs, with the wrapped-offset faults that change fixed).
+    fn raw_bounds() -> bool {
+        static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+        *ON.get_or_init(|| std::env::var_os("VICTORY_RAW_BOUNDS").is_none_or(|v| v != "0"))
+    }
+
     /// Keeps a raw buffer byte offset strictly below 2 GiB so multi-dword loads
     /// and 32-bit offset additions cannot wrap past 4 GiB into unmapped GPU
     /// memory (observed on NVIDIA / vkd3d-proton as an exact +0x1_0000_0000
     /// ReadInvalid fault). Returns `(in_bounds, safe_offset)`.
     fn bound_raw_offset(&mut self, off: V) -> (V, V) {
+        if !Self::raw_bounds() {
+            return (self.s.m.bool(true), off);
+        }
         let c = self.cur;
         let limit = self.s.m.i32(0x7FFF_FFC0);
         let ok = self.s.m.cmp(c, pred::IULT, off, limit);
@@ -5401,6 +5414,9 @@ impl<'a> Lower<'a> {
     /// (`index * stride + off + 16 < 2 GiB`) so 32-bit `index * stride`
     /// cannot wrap modulo 4 GiB past robustness checks.
     fn bound_structured(&mut self, index: V, off: V, stride: u32) -> (V, V, V) {
+        if !Self::raw_bounds() {
+            return (self.s.m.bool(true), index, off);
+        }
         let c = self.cur;
         let max_idx = (0x7000_0000u32 / stride.max(1)).max(1);
         let idx_limit = self.s.m.i32(max_idx);
@@ -5421,6 +5437,9 @@ impl<'a> Lower<'a> {
     /// past the buffer on NVIDIA under vkd3d-proton) where the console reads
     /// 0 (Marvisak/VIctory#542). An unknown stride is bounded as 4 bytes.
     fn wrap_safe_element_offset(&mut self, element: V, stride: Option<u32>, at: V) -> V {
+        if !Self::raw_bounds() {
+            return at;
+        }
         let c = self.cur;
         let max = (0x7000_0000u32 / stride.unwrap_or(4).max(1)).max(1);
         let limit = self.s.m.i32(max);
@@ -5431,6 +5450,9 @@ impl<'a> Lower<'a> {
 
     /// Keeps a typed buffer element index below 2^28.
     fn bound_typed_index(&mut self, index: V) -> (V, V) {
+        if !Self::raw_bounds() {
+            return (self.s.m.bool(true), index);
+        }
         let c = self.cur;
         let limit = self.s.m.i32(0x1000_0000);
         let ok = self.s.m.cmp(c, pred::IULT, index, limit);
