@@ -879,6 +879,30 @@ pub fn emit(
                 }
             }
         }
+        // Last of all, with the wave-wide form not asked for: a program that no other form
+        // takes off 64-lane waves is refused here ("no wave32 lowering"), and its dispatches
+        // are dropped. The wave-wide form is exact and runs it in waves of 32, so it is tried
+        // here, where the only other outcome is the pass not running at all. The programs
+        // that lost a card with it (runs 121-124) had another form and never reach this point.
+        // Groups of several console waves meet per console wave ([`widen`]). Over the title's
+        // corpus, 21 of the 23 programs refused before translate this way.
+        // `VICTORY_WAVE_WIDE=0` leaves them refused, as before. (fxceless/victory-fork#1176)
+        if !wide_on && wide_option.as_ref().is_none_or(|v| v != "0") {
+            let deep = form("without skips, scalars followed", ir::without_skips(p, true));
+            let bases = [
+                deep.as_ref().map(|f| &f.0),
+                forms[1].1.as_ref().map(|f| &f.0),
+                forms[0].1.as_ref().map(|f| &f.0),
+                Some(p),
+            ];
+            if let Some(base) = bases.into_iter().flatten().next() {
+                let again = widen(c, native, base, why, false, true);
+                report("wave-wide branches (last resort)", &again);
+                if done(&again) {
+                    return again.map(|(shader, _)| shader);
+                }
+            }
+        }
     }
     // SCC of a mask operation joined with a scalar test behind a per-lane skip (the 32-lane
     // trace programs): right once the wave takes that skip together ([`widen`]; the
