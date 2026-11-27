@@ -38,6 +38,8 @@ Ryzen 7 9800X3D, GeForce RTX 5070 Ti 16 GB (driver 621.24), 31 GB RAM, Windows 1
 | draws dropped while pipelines are made (p90 per frame) | 2,309 | 274 |
 | `victory.exe` private memory | n/a | 25 GB after 2.5 min, then +0.15 GB/min |
 
+**Water (2026-11-28, after the merge of upstream `64d4931`, `e031647`):** with WATER LIGHT on, Series S, DLSS model K, the water has **no dark tiles and is blue** as it should be. It is the first build on this PC where the water's tiles were gone. Seen in play; not measured.
+
 ## Build and run
 
 ```powershell
