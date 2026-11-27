@@ -2876,9 +2876,11 @@ impl HostHeap {
             return;
         }
         let (heap, key) = (std::ptr::from_ref(self) as usize, record_key(handle));
+        // (Belobug#454: an ahead flip honours VICTORY_SHOW_NEW_LATER too.)
+        let after = if show_new_later() { job.begun_before().unwrap_or(0) } else { 0 };
         let late = Some(crate::frame::current());
         job.then(move || {
-            let flip = Flip { after: 0, heap, index, handle, key, late };
+            let flip = Flip { after, heap, index, handle, key, late };
             FLIPS.lock().unwrap_or_else(|e| e.into_inner()).push(flip);
         });
     }
