@@ -32,19 +32,25 @@ profile, 2560x1440, DLSS Quality, frame generation off.
 | | |
 |---|---|
 | Boots to the world, no crash | yes (it did not before the fixes below) |
-| Prologue, prison cell (rendered fps, 60 s averages) | **22-24 fps** with this tree; 16-21 with the 2026-11-27 release exe |
+| Prologue, prison cell (rendered fps, 60 s averages) | **22-24 fps** with this tree, **28-30** with the desktop's VRAM freed; 16-21 with the 2026-11-27 release exe; some sessions collapse (below) |
 | Faces | drawn from the second start on (pipeline library kept, see below) |
 | DLSS Super Resolution | works (Streamline through dxvk-nvapi) |
 | DLSS Frame Generation 2x | works (frames shown 2 for 1), not used by default |
 
-**VRAM is the limit on a 16 GB card.** In the cell the card holds 14.5-15.9 GB (about 2.3 GB of it
-the desktop's). Sessions that reach ~15.5 GB fall from ~20 ms to 100-200 ms on the card a frame
-(NVIDIA's Linux driver moving memory into the PC's), and one at 15.9 GB ended on a failed
-`vkAllocateMemory`; sessions at ~14.5 GB stay normal. The layer's texture line does not stop it:
-under vkd3d-proton the use the system reports to the layer is about 4 GB under what the card holds,
-and a cap on texture copies (`VICTORY_TEXTURE_BUDGET_MB=5000`) left the card as full. Closing
-programs that hold VRAM (video players, browsers, screen recorders) helps. Finding what fills the
-card is the current work.
+**Sessions that collapse.** Some sessions fall from ~20 ms to 100-200 ms on the card a frame
+(4-15 fps) for no change in settings; about one in three. What is measured so far:
+
+- The card is nearly full in the cell: 14.4-15.9 GB of 16.3 (about 2.3 GB of it the desktop's).
+  One session at 15.9 GB ended on a failed `vkAllocateMemory`. Closing programs that hold VRAM
+  (browser, video player, screen recorder) gave the best runs: 28.3-29.6 fps.
+- But VRAM alone does not explain it: one collapsed session peaked at 14.4 GB, below normal ones.
+- Not the cause: NVIDIA's shader disk cache (size raised, no change), a cap on texture copies
+  (`VICTORY_TEXTURE_BUDGET_MB=5000`, card as full), vkd3d-proton's ReBAR budget (raised from
+  1 GB to 3 and 5 GB: no more refusals, but the ~5 GB of title data vkd3d places in system memory
+  stays there, and fps within run-to-run spread).
+- Under vkd3d-proton the memory use reported to the layer is about 4 GB under what the card holds.
+
+Finding the cause is the current work.
 
 Where the frame goes in the cell (about 45 ms): the thread that prepares submissions is the wall
 (~25-30 ms of work, plus waits on the card), the card ~10-15 ms. Same as the upstream authors
