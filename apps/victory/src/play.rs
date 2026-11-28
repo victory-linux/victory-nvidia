@@ -94,8 +94,10 @@ const SETTINGS: &[(&str, &str)] = &[
     ("VICTORY_QUEUE_HOST_TEXTURES", "0"),
     ("VICTORY_WAIT_RESIDENT", "textures"),
     ("VICTORY_DUE_FRESH_FIRST", "1"),
-    ("VICTORY_TEXTURE_HASH_EVERY", "0"),
-    ("VICTORY_TEXTURE_HOT_FRAMES", "0"),
+    // (Not VICTORY_TEXTURE_HASH_EVERY=0 and VICTORY_TEXTURE_HOT_FRAMES=0, which PR #814 set: a
+    // texture the title writes through another view of its pages is then never seen to change,
+    // as the boot video and the loading animation were not. Measured with the defaults kept, on
+    // Linux: the same gain, 32.7 fps against 31.7 after the prologue's 86 s sequence.)
     // Descriptor heaps' records
     ("VICTORY_HEAP_SYNC_FIRST", "1"),
     ("VICTORY_SYNC_IN_PLACE", "1"),
