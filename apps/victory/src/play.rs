@@ -53,6 +53,9 @@ const FSR_FILES: [&str; 2] = ["amd_fidelityfx_loader_dx12.dll", "amd_fidelityfx_
 /// The settings the title is started with (`scripts\play-nvidia.ps1` has
 /// the same, with what each is for).
 const SETTINGS: &[(&str, &str)] = &[
+    // Mouse and keyboard on (this fork): one profile on foot and in vehicles, keys in
+    // bindings.ini; F1's MOUSE AND KEYBOARD turns it off (a pad then drives alone).
+    ("VICTORY_MNK", "1"),
     // Submission and copy machinery
     ("VICTORY_THIN", "1"),
     ("VICTORY_JOIN_PARTS", "8"),
