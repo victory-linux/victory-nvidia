@@ -196,7 +196,7 @@ The play defaults gave 12 list-translating threads (`VICTORY_THIN_THREADS`) on a
 
 | `VICTORY_THIN_THREADS` | runs | fps (mean) | frames over 70 ms per run | longest (median) |
 |---|---|---|---|---|
-| 12 (former default) | 6 | 27.7 | 16 / 13 / 19 / 12 / 16 / 18 | 220 ms |
+| 12 (former default) | 6 | 27.7 | 16 / 13 / 19 / 12 / 16 / 18 | 195 ms |
 | **8 (default now)** | 6 | **29.5** | **16 / 0 / 1 / 12 / 8 / 8** | **130 ms** |
 | 6 | 3 | 27.8 | 13 / 13 / 18 | 105 ms |
 
