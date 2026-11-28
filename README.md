@@ -19,16 +19,23 @@ measured. Below this section is upstream's own README, kept whole.
 
 Test PC: CachyOS (kernel 7.3), KDE Plasma (Wayland), Ryzen 7 9800X3D, 32 GB RAM, **GeForce RTX 5070 Ti
 16 GB** (driver 620.73), Proton-CachyOS 11.0 + vkd3d-proton master. Series X profile, 2560x1440 output,
-DLSS Quality (1706x960 scene). Scene: the prologue's prison cell, unattended; 60 s averages after the
-world settles, alternating sessions per variant.
+DLSS Quality (1706x960 scene). Scene: the prologue, from the end of the intro cinematic to the prison
+cell, unattended.
 
-| Build | fps (mean of sessions) | frames over 55 ms | frames over 70 ms | longest frame |
-|---|---|---|---|---|
-| upstream release exe, 2026-11-27 | 16-21 | not measured | not measured | |
-| this fork before the merges | 25.4 (23.4-27.1) | | | |
-| this fork, merged | 26.8 (26.5-27.6) | 5-8 % | 40-56 a minute | 0.2-1.1 s |
-| + no wait for new card memory under Wine | 28.8 | 4.5 % | 30 a minute | |
-| **+ log on a thread of its own (current)** | **30.1** | **2.6 %** | **15 a minute** | **0.35 s** |
+**How the game behaves here (measured on 40 sessions):** after the cinematic, an **86-second sequence**
+always comes with heavy stutter (290-390 frames over 70 ms, the longest 0.7-2 s): the layer copies 50-60
+MB of title memory to the card each frame (~25 ms) and 15-20 ms of textures. **After it, every build runs
+at ~30-31 fps with almost no stutter** (0-2 frames over 70 ms a minute), limited by the CPU side.
+
+| Build | steady fps after the 86 s | frames over 70 ms in the 86 s |
+|---|---|---|
+| upstream release exe, 2026-11-27 | 16-21 (whole session) | not measured |
+| this fork, merged (2026-11-28) | 29-31 | 290-390, with every change below |
+
+Earlier tables here compared 60 s windows that partly overlapped the 86 s sequence; how much they
+overlapped made most of the differences, so those gains are withdrawn (details in
+[docs/FORK-FINDINGS.md](docs/FORK-FINDINGS.md)). **Priority now: the copies and textures of that
+sequence.**
 
 | Works | |
 |---|---|
@@ -41,8 +48,7 @@ world settles, alternating sessions per variant.
 
 | Known wrong | |
 |---|---|
-| Stutters | down to 15 frames over 70 ms a minute in the cell (from 56), most sessions near none: **still priority 1** |
-| Slow sessions | some sessions run much slower than others (the card near full: 14.4-15.9 GB of 16.3) |
+| Stutters | an 86 s sequence after the intro cinematic (copies and textures at 40-50 ms a frame); smooth after it: **priority 1** |
 | Graphics | slow shader loading at first; a window reflection at the start of the prologue stretches Lucia's face |
 
 ## What Linux needed (found in this fork)
@@ -53,8 +59,8 @@ world settles, alternating sessions per variant.
 | Faces missing, slow loads: pipeline library never kept | `linux/vkd3d/empty-pipeline-library.patch` (a null blob is also passed by the layer now) |
 | The layer's own shaders fail to compile | Microsoft's `d3dcompiler_47` (Windows 10/11 version) in the prefix |
 | Settings lost on restart, game closed after the warm-up restart | launcher keeps them in `victory-settings.txt`; no warm-up restart under umu |
-| Waits for "new card memory mapped" in the frame (a Windows-only need) | off under Wine: +8.7 % fps |
-| Every log line written by the thread that logged it (bursts of statistics, a Streamline error every frame) | log on a thread of its own, repeats rate-limited: frames over 70 ms -55 % |
+| Waits for "new card memory mapped" in the frame (a Windows-only need: 30,800 waits, 11 s over a session) | off under Wine (no measurable frame-rate change with the corrected method) |
+| Streamline under Proton logs an error every frame (`setDynamicMFGParams`) | repeats rate-limited; the log written by a thread of its own (no measurable change) |
 
 Measured and not kept: see the end of [docs/FORK-FINDINGS.md](docs/FORK-FINDINGS.md) (NEXT's launcher
 settings halve the frame rate under Linux; wineserver view tree, ReBAR budget, shader cache size: no change).

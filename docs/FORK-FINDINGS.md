@@ -56,36 +56,26 @@ present here under another form, or not wanted). All imported code was reviewed 
 
 +5.5 % and far steadier from session to session; time on the card per frame 3-9 ms against 14-32.
 
-### Stutters: the log written on a thread of its own (2026-11-28)
+### How the prologue behaves, and what earlier measurements got wrong (2026-11-28)
 
-Each frame over 100 ms logged on its own line (`VICTORY_LONG_FRAME_MS`, added here) and set beside
-what the log says happened during it: the layer's statistics, which come in bursts of dozens of lines
-every second and every 5 s, fell in long frames about twice as often as elsewhere. Every log line was a
-write made by the thread that logged it, under one lock (under Wine a system call), and under Proton
-Streamline logged an error every frame on the presenting thread. Now a thread of its own writes the
-log, and a Streamline message repeated every frame is logged 5 times then once a minute.
+Frame pacing logged every 5 s (`VICTORY_TIMER_LOG=1`) over 40 sessions of 6 builds: after the intro
+cinematic, an **86-second sequence** (the same length in every session) comes with 290-390 frames over
+70 ms whatever the build; the layer copies 50-60 MB of title memory to the card each frame there
+(~25 ms) and spends 15-20 ms a frame on textures, against ~9 ms and ~0.4 ms after it. **After it every
+build runs at 29-31 fps with 0-2 frames over 70 ms a minute.**
 
-| 4 alternating sessions each | fps | frames over 55 ms | frames over 70 ms | longest |
-|---|---|---|---|---|
-| log written by each thread | 29.6 | 4.7 % | 33 a minute | 491 ms |
-| **log on its own thread** | **30.1** | **2.6 %** | **15 a minute** | **349 ms** |
+The earlier series measured 60 s from a fixed delay after the world appeared, so each window took in a
+varying part of that sequence: the "good" and "bad" sessions were that overlap, not the builds. Changes
+measured that way are withdrawn as gains:
 
-The same build gave 39 frames over 70 ms a minute in a later series: from one series to the next the
-cell varies more than this gap, so the change is being measured again beside the old build.
+| Change (kept in the tree) | What is still true | Gain |
+|---|---|---|
+| No wait for new card memory under Wine (`VICTORY_WAIT_RESIDENT=1` brings it back) | 30,800 waits, 11 s over a session, up to 43 ms at once, for a Windows-only need | not measurable on the corrected method (29.3-30.9 fps either way) |
+| Log written by a thread of its own; Streamline repeats rate-limited | Streamline logged an error every frame under Proton | none measurable |
+| `VICTORY_LONG_FRAME_MS`: each frame over 100 ms on its own log line | a tool, to see what a long frame comes with | — |
 
-### Stutters: no wait for new card memory under Wine (2026-11-28)
-
-The layer waited, for every new piece of card memory, on a copy sent to a queue of its own (on
-Windows the mapping into the card's address space comes later). Under vkd3d-proton memory is usable
-when `vkAllocateMemory` returns: 30,800 waits, 11 s in all and up to 43 ms at once over a few minutes
-in the cell. Off under Wine (`VICTORY_WAIT_RESIDENT=1` brings it back): 26.5 -> 28.8 fps on 4
-alternating sessions each; fewer frames over 70 ms (76 -> 30 a minute), though most of that gap is
-one session.
-
-### Stutters, starting point (2026-11-28)
-
-Merged tree, one session: 28.2 fps, 7.4 % of frames over 55 ms, **56 frames over 70 ms a minute**
-(about one a second), longest 191 ms. This is what the next changes are measured against.
+From now on a change is measured on the 86 s sequence (frames over 70 ms, longest frame) and on 60 s of
+steady play after it (`linux/tools/prologue-stutter.py`).
 
 ## Not kept (measured, no gain)
 
@@ -104,5 +94,5 @@ Merged tree, one session: 28.2 fps, 7.4 % of frames over 55 ms, **56 frames over
 - Texture-copy cap (`VICTORY_TEXTURE_BUDGET_MB=5000`): the card stays as full.
 - DLSS Performance or a 1080p scene: +1-2 fps only; the CPU side is the limit.
 - A time-stamp-counter `QueryPerformanceCounter` under Wine (branch `exp/fast-qpc`): works, removes
-  ~250,000 system calls a second, but 4 alternating sessions each gave 27.1 fps against 28.3 and more
-  frames over 70 ms (54 a minute against 39). Not kept.
+  ~250,000 system calls a second; no change in the 86 s sequence (329-356 frames over 70 ms against
+  339-369) nor after it. Not kept.
