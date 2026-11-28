@@ -33,7 +33,8 @@ at ~30-31 fps with almost no stutter** (0-2 frames over 70 ms a minute), limited
 | this fork, merged (2026-11-28) | 29-31 | 347-384 |
 | + upstream `8fc2254`, mouse dead zone | 31-32.5 | 311-383 |
 | + hot blocks left unguarded 20 ms under Wine | 30.4-31.7 | 270-303 |
-| **+ upstream PR #814 (texture streaming), safe hash cadence (current)** | **32.1-33.2** | **242-265** |
+| + upstream PR #814 (texture streaming), safe hash cadence | 32.1-33.2 | 242-265 |
+| **+ card no longer kept awake (current)** | **+7-9 % in open-world play (30.8 → 33.0 fps)** | |
 
 Earlier tables here compared 60 s windows that partly overlapped the 86 s sequence; how much they
 overlapped made most of the differences, so those gains are withdrawn (details in

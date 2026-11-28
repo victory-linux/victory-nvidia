@@ -133,6 +133,21 @@ Under Wine, its `VICTORY_WAIT_RESIDENT=textures` default is kept from bringing r
 (only an explicit `1` does there). Also measured, no gain: upstream PR #614 (lock-free no-op
 refreshes: 314 against 317).
 
+### Frame rate: the card no longer kept awake (2026-11-28)
+
+`victory play` turned on `VICTORY_CARD_AWAKE=1`, a compute job kept running on a second queue so the
+card's clocks stay up between a frame's submissions. In open-world play (resuming a save in Jason's
+boat mission), `nvidia-smi` showed the card 88-98 % busy while the layer's own work on it was 5-11 ms
+a frame. Measured in one run with the switch's own turns mode (20 s on, 20 s off):
+
+| five-second windows in the world | fps (mean) | fps (median) |
+|---|---|---|
+| kept awake (the old default) | 30.8 (33 windows) | 31.4 |
+| **not kept awake (now)** | **33.0** (35 windows) | **34.3** |
+
+Upstream PR #927 found the same on Windows. Turned on in a run with nothing but its own turns mode, so
+the two phases saw the same scenes: the surest A/B this fork has.
+
 ## Not kept (measured, no gain)
 
 - **NEXT's launcher settings, under Linux** (from `scripts/play-foxhound.ps1`, PR #342 "RTX 5070 Ti
