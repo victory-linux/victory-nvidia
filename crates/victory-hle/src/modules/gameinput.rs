@@ -422,7 +422,24 @@ trait Source: Send {
 fn fallback_for_seat(keys: &[KeyState], seat: VehicleSeat) -> PadState {
     // The legacy sampler recenters the cursor; raw-input aiming owns it in native mode.
     #[cfg(windows)]
-    if !native_mouse_enabled() && let Some(state) = mnk::sample() {
+    if !native_mouse_enabled() && let Some(mut state) = mnk::sample() {
+        // Keys a script or a driver presses (`VICTORY_KEYS`, `VICTORY_KEYS_FILE`: a launcher's
+        // Enter at the account screen) press the stand-in pad's buttons and stick too: the mouse
+        // and keyboard's own sample reads only the keys held on the keyboard.
+        let injected = host::scripted();
+        let held = |vk: u8| injected.contains(&vk);
+        for (vk, bit) in FALLBACK_BUTTONS {
+            if held(vk) {
+                state.buttons |= bit;
+            }
+        }
+        let axis = |plus: u8, minus: u8| f32::from(u8::from(held(plus))) - f32::from(u8::from(held(minus)));
+        if state.left_x == 0.0 {
+            state.left_x = axis(b'D', b'A');
+        }
+        if state.left_y == 0.0 {
+            state.left_y = axis(b'W', b'S');
+        }
         return state;
     }
     let on_key = |vk: u8| -> f32 {
@@ -4073,7 +4090,7 @@ mod host {
     /// with or without focus. Keys as [`key_code`] names them (the stand-in
     /// pad's table maps them to buttons). Also the keys of [`live`]
     /// (`VICTORY_KEYS_FILE`).
-    fn scripted() -> Vec<u8> {
+    pub(super) fn scripted() -> Vec<u8> {
         static SCRIPT: LazyLock<(Instant, Vec<(Duration, Duration, u8)>)> = LazyLock::new(|| {
             let list = std::env::var("VICTORY_KEYS").unwrap_or_default();
             let keys = list.split(',').filter_map(|entry| {
