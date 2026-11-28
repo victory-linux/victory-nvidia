@@ -56,6 +56,29 @@ present here under another form, or not wanted). All imported code was reviewed 
 
 +5.5 % and far steadier from session to session; time on the card per frame 3-9 ms against 14-32.
 
+### Stutters: the log written on a thread of its own (2026-11-28)
+
+Each frame over 100 ms logged on its own line (`VICTORY_LONG_FRAME_MS`, added here) and set beside
+what the log says happened during it: the layer's statistics, which come in bursts of dozens of lines
+every second and every 5 s, fell in long frames about twice as often as elsewhere. Every log line was a
+write made by the thread that logged it, under one lock (under Wine a system call), and under Proton
+Streamline logged an error every frame on the presenting thread. Now a thread of its own writes the
+log, and a Streamline message repeated every frame is logged 5 times then once a minute.
+
+| 4 alternating sessions each | fps | frames over 55 ms | frames over 70 ms | longest |
+|---|---|---|---|---|
+| log written by each thread | 29.6 | 4.7 % | 33 a minute | 491 ms |
+| **log on its own thread** | **30.1** | **2.6 %** | **15 a minute** | **349 ms** |
+
+### Stutters: no wait for new card memory under Wine (2026-11-28)
+
+The layer waited, for every new piece of card memory, on a copy sent to a queue of its own (on
+Windows the mapping into the card's address space comes later). Under vkd3d-proton memory is usable
+when `vkAllocateMemory` returns: 30,800 waits, 11 s in all and up to 43 ms at once over a few minutes
+in the cell. Off under Wine (`VICTORY_WAIT_RESIDENT=1` brings it back): 26.5 -> 28.8 fps on 4
+alternating sessions each; fewer frames over 70 ms (76 -> 30 a minute), though most of that gap is
+one session.
+
 ### Stutters, starting point (2026-11-28)
 
 Merged tree, one session: 28.2 fps, 7.4 % of frames over 55 ms, **56 frames over 70 ms a minute**

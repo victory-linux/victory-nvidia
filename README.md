@@ -26,7 +26,9 @@ world settles, alternating sessions per variant.
 |---|---|---|---|---|
 | upstream release exe, 2026-11-27 | 16-21 | not measured | not measured | |
 | this fork before the merges | 25.4 (23.4-27.1) | | | |
-| **this fork, merged** | **26.8 (26.5-27.6)**; 28.0-30.4 in later runs | **5-8 %** | **40-56 a minute** | 0.2-1.1 s |
+| this fork, merged | 26.8 (26.5-27.6) | 5-8 % | 40-56 a minute | 0.2-1.1 s |
+| + no wait for new card memory under Wine | 28.8 | 4.5 % | 30 a minute | |
+| **+ log on a thread of its own (current)** | **30.1** | **2.6 %** | **15 a minute** | **0.35 s** |
 
 | Works | |
 |---|---|
@@ -39,7 +41,7 @@ world settles, alternating sessions per variant.
 
 | Known wrong | |
 |---|---|
-| Stutters | about one frame over 70 ms a second in the cell: **priority 1** |
+| Stutters | down to 15 frames over 70 ms a minute in the cell (from 56), most sessions near none: **still priority 1** |
 | Slow sessions | some sessions run much slower than others (the card near full: 14.4-15.9 GB of 16.3) |
 | Graphics | slow shader loading at first; a window reflection at the start of the prologue stretches Lucia's face |
 
@@ -51,7 +53,8 @@ world settles, alternating sessions per variant.
 | Faces missing, slow loads: pipeline library never kept | `linux/vkd3d/empty-pipeline-library.patch` (a null blob is also passed by the layer now) |
 | The layer's own shaders fail to compile | Microsoft's `d3dcompiler_47` (Windows 10/11 version) in the prefix |
 | Settings lost on restart, game closed after the warm-up restart | launcher keeps them in `victory-settings.txt`; no warm-up restart under umu |
-| Waits for "new card memory mapped" in the frame (Windows-only need) | off under Wine (being measured) |
+| Waits for "new card memory mapped" in the frame (a Windows-only need) | off under Wine: +8.7 % fps |
+| Every log line written by the thread that logged it (bursts of statistics, a Streamline error every frame) | log on a thread of its own, repeats rate-limited: frames over 70 ms -55 % |
 
 Measured and not kept: see the end of [docs/FORK-FINDINGS.md](docs/FORK-FINDINGS.md) (NEXT's launcher
 settings halve the frame rate under Linux; wineserver view tree, ReBAR budget, shader cache size: no change).
