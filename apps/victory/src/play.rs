@@ -308,7 +308,10 @@ fn apply_cpu_tuning(s: &mut BTreeMap<String, String>, cpus: usize) {
         s.insert("VICTORY_UNDER_THREADS".to_owned(), "8".to_owned());
         s.insert("VICTORY_LAND_THREADS".to_owned(), "8".to_owned());
     } else if cpus >= 16 {
-        s.insert("VICTORY_THIN_THREADS".to_owned(), "12".to_owned());
+        // 8, not 12: on 8 cores / 16 threads (Proton, RTX) the scripted boat
+        // route ran 29.5 fps against 27.7 and halved frames over 70 ms
+        // (6 runs each, alternated; docs/FORK-FINDINGS.md).
+        s.insert("VICTORY_THIN_THREADS".to_owned(), "8".to_owned());
         s.insert("VICTORY_UNDER_THREADS".to_owned(), "8".to_owned());
         s.insert("VICTORY_LAND_THREADS".to_owned(), "6".to_owned());
     }
@@ -1247,7 +1250,7 @@ mod tests {
 
         let mut s16 = BTreeMap::new();
         apply_cpu_tuning(&mut s16, 16);
-        assert_eq!(s16.get("VICTORY_THIN_THREADS").map(String::as_str), Some("12"));
+        assert_eq!(s16.get("VICTORY_THIN_THREADS").map(String::as_str), Some("8"));
         assert_eq!(s16.get("VICTORY_UNDER_THREADS").map(String::as_str), Some("8"));
         assert_eq!(s16.get("VICTORY_LAND_THREADS").map(String::as_str), Some("6"));
 

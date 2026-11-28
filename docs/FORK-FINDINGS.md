@@ -189,6 +189,21 @@ make locks or checks cheaper (upstream PRs #614, #666, #1134, measured here) mov
 fewer reads of card-written memory waited for each frame (the relay), or the refresh checks no longer
 on the submitting thread's path.
 
+### Eight list-translating threads, not twelve, on 16 logical processors (2026-11-28)
+
+The play defaults gave 12 list-translating threads (`VICTORY_THIN_THREADS`) on a 16-thread CPU; each ran
+~22 % of a core (above). On the scripted boat route, alternated runs (8 cores / 16 threads, RTX, Proton):
+
+| `VICTORY_THIN_THREADS` | runs | fps (mean) | frames over 70 ms per run | longest (median) |
+|---|---|---|---|---|
+| 12 (former default) | 6 | 27.7 | 16 / 13 / 19 / 12 / 16 / 18 | 220 ms |
+| **8 (default now)** | 6 | **29.5** | **16 / 0 / 1 / 12 / 8 / 8** | **130 ms** |
+| 6 | 3 | 27.8 | 13 / 13 / 18 | 105 ms |
+
+Fewer threads contend less with the title's own ~15 threads for the 16 logical processors; 6 is too
+few. CPUs with 24 or more logical processors keep 12 (not measured here). `--set VICTORY_THIN_THREADS=12`
+restores the former count.
+
 ## Not kept (measured, no gain)
 
 - **NEXT's launcher settings, under Linux** (from `scripts/play-foxhound.ps1`, PR #342 "RTX 5070 Ti
