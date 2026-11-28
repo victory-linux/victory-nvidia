@@ -70,6 +70,9 @@ log, and a Streamline message repeated every frame is logged 5 times then once a
 | log written by each thread | 29.6 | 4.7 % | 33 a minute | 491 ms |
 | **log on its own thread** | **30.1** | **2.6 %** | **15 a minute** | **349 ms** |
 
+The same build gave 39 frames over 70 ms a minute in a later series: from one series to the next the
+cell varies more than this gap, so the change is being measured again beside the old build.
+
 ### Stutters: no wait for new card memory under Wine (2026-11-28)
 
 The layer waited, for every new piece of card memory, on a copy sent to a queue of its own (on
@@ -101,4 +104,5 @@ Merged tree, one session: 28.2 fps, 7.4 % of frames over 55 ms, **56 frames over
 - Texture-copy cap (`VICTORY_TEXTURE_BUDGET_MB=5000`): the card stays as full.
 - DLSS Performance or a 1080p scene: +1-2 fps only; the CPU side is the limit.
 - A time-stamp-counter `QueryPerformanceCounter` under Wine (branch `exp/fast-qpc`): works, removes
-  ~250,000 system calls a second, no frame-rate change measured yet.
+  ~250,000 system calls a second, but 4 alternating sessions each gave 27.1 fps against 28.3 and more
+  frames over 70 ms (54 a minute against 39). Not kept.
