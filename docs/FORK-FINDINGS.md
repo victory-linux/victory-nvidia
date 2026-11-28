@@ -148,6 +148,16 @@ a frame. Measured in one run with the switch's own turns mode (20 s on, 20 s off
 Upstream PR #927 found the same on Windows. Turned on in a run with nothing but its own turns mode, so
 the two phases saw the same scenes: the surest A/B this fork has.
 
+### A freeze no longer ends the run: the title's hang watchdog (2026-11-28)
+
+A run ended at the Marina (Jason's first mission, landing the damaged plane): the frames stopped at a
+cutscene's prestream while the PC paged (the game held 21-24 GB, 3.75 GB of it swapped out) and 30 s
+later the title's own watchdog stored to address 0 (its crash report, nothing in the layer's log).
+`victory-loader/src/watchdog.rs` from advantyx/VIctyx makes the watchdog's two branches no-ops in the
+mapped image (never on disk) after checking the bytes around them; another build of the title is left
+alone. Checked in play: `the title's hang watchdog kept from ending the run ... done=2`, no frame-rate
+cost (35.9 fps in the boat scene). `VICTORY_TITLE_WATCHDOG=1` keeps the watchdog.
+
 ## Not kept (measured, no gain)
 
 - **NEXT's launcher settings, under Linux** (from `scripts/play-foxhound.ps1`, PR #342 "RTX 5070 Ti
