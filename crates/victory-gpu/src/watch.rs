@@ -2228,7 +2228,18 @@ fn open_unlocked(block: usize) -> bool {
         unsafe { VirtualProtect((block * BLOCK) as *const _, BLOCK, old, &mut old) };
         done = false;
     }
-    if done {
+    if !done {
+        // The protection was not changed (a block partly committed or split, say): not put
+        // among the opened, or `settle` would drop the guard from the notes while pages of it
+        // stay read-only, and the title's next write there would fault with nothing to open it
+        // (upstream PR #1492). The locked path handles it.
+        for &other in &others {
+            TOLD.clear(other);
+        }
+        OPENING.clear(block);
+        return false;
+    }
+    {
         OPEN_DONE.set(block);
     }
     #[cfg(feature = "diagnostics")]
@@ -2242,14 +2253,12 @@ fn open_unlocked(block: usize) -> bool {
     #[cfg(feature = "diagnostics")]
     {
         tally(8, at.elapsed().as_nanos() as u64);
-        if done {
-            let ns = began.elapsed().as_nanos() as u64;
-            FAULTS[3].fetch_add(1, Relaxed);
-            FAULTS[4].fetch_add(ns, Relaxed);
-            crate::faultbook::note(crate::faultbook::What::Unlocked, block, told, ns);
-        }
+        let ns = began.elapsed().as_nanos() as u64;
+        FAULTS[3].fetch_add(1, Relaxed);
+        FAULTS[4].fetch_add(ns, Relaxed);
+        crate::faultbook::note(crate::faultbook::What::Unlocked, block, told, ns);
     }
-    done
+    true
 }
 
 /// Brings into the guards' notes the blocks faults opened without their lock
@@ -4723,6 +4732,7 @@ pub(crate) fn install() {
         match ours {
             Some(exit) => fail(exit),
             None if came_back(at, true) => EXCEPTION_CONTINUE_EXECUTION,
+            None if recover_orphaned_view_guard(at, r.ExceptionAddress as usize) => EXCEPTION_CONTINUE_EXECUTION,
             None => EXCEPTION_CONTINUE_SEARCH,
         }
     }
@@ -4734,6 +4744,52 @@ pub(crate) fn install() {
 }
 
 /// Whether `at` is committed read-write memory now.
+/// A write fault on a view of title memory (`MEM_MAPPED`, a view the runtime keeps of
+/// physical pages) left read-only while no guard of ours tracks it any more: a guard
+/// orphaned by an unmapping or a protection change that failed. The block and the other
+/// views of its pages are opened, as a guard fault opens them, and counted as written, so
+/// the title goes on instead of ending; said in the log (16 times at most). After upstream
+/// PR #1492 (4 such ends avoided in 50 minutes of play under Proton there).
+fn recover_orphaned_view_guard(at: usize, rip: usize) -> bool {
+    use windows_sys::Win32::System::Memory::{MEM_COMMIT, MEM_MAPPED, MEMORY_BASIC_INFORMATION, PAGE_READONLY, VirtualQuery};
+    // SAFETY: plain data filled in by the query.
+    let mut info: MEMORY_BASIC_INFORMATION = unsafe { std::mem::zeroed() };
+    // SAFETY: a valid out pointer of the right size.
+    let n = unsafe { VirtualQuery(at as *const _, &mut info, size_of_val(&info)) };
+    if n == 0 || info.State != MEM_COMMIT || info.Type != MEM_MAPPED || (info.Protect & 0xff) != PAGE_READONLY {
+        return false;
+    }
+    let block = at / BLOCK;
+    let views = crate::inplace::pages_of(block * BLOCK);
+    if views.is_empty() {
+        return false;
+    }
+    static SAID: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+    if SAID.fetch_add(1, std::sync::atomic::Ordering::Relaxed) < 16 {
+        tracing::warn!(
+            at = format_args!("{at:#x}"),
+            rip = format_args!("{rip:#x}"),
+            views = views.len(),
+            protected = PROTECTED.any(block, block + 1),
+            "orphaned PAGE_READONLY guard on MEM_MAPPED page: opened (upstream PR #1492)"
+        );
+    }
+    let mut blocks: Vec<usize> = views.into_iter().map(|page| page / BLOCK).collect();
+    blocks.push(block);
+    blocks.sort_unstable();
+    blocks.dedup();
+    let mut g = guards();
+    for &b in &blocks {
+        g.unalias(b);
+    }
+    unguard(&mut g, &blocks);
+    for &b in &blocks {
+        g.opened(b);
+    }
+    drop(g);
+    writable(at)
+}
+
 fn writable(at: usize) -> bool {
     use windows_sys::Win32::System::Memory::{
         MEM_COMMIT, MEMORY_BASIC_INFORMATION, PAGE_READWRITE, VirtualQuery,
