@@ -13,7 +13,8 @@
 # VICTORY_RUNLOG    where the launcher's output goes (default $VICTORY_WORK/last-run.log).
 # WINEDEBUG         Wine's channels (default -all,err+vulkan).
 # PROTONPATH        the Proton to use (default: Proton-CachyOS from the system package).
-# VICTORY_NO_FG=1   frame generation not made ready (more VRAM free; F1 cannot turn it on).
+# VICTORY_FG=1      frame generation made ready at start (the F1 menu then turns it on or off live;
+#                   without it, turning it on in F1 restarts the game once).
 # --no-enter        do not press Enter at the profile screen.
 set -u
 HERE="$(cd "$(dirname "$(readlink -f "$0")")" && pwd)"
@@ -51,7 +52,7 @@ ensure_setting() {   # ensure_setting NAME VALUE: adds NAME=VALUE if NAME is not
 ensure_setting VICTORY_LEAVE_OUT 02384a60fda6f2d0,731a39171b568298
 # Textures at 65 % of the VRAM budget (the launcher's default is 86): NVIDIA's Linux driver copes
 # badly with VRAM oversubscription (runs at 4 fps, 150 ms on the GPU); with this margin and frame
-# generation not made ready (VICTORY_NO_FG=1 below), less oversubscription.
+# generation not made ready (the default, see VICTORY_FG below), less oversubscription.
 ensure_setting VICTORY_TEXTURE_ROOM_PERCENT 65
 # No warm-up restart on a new version's first start: under umu the original process's exit ends
 # the Proton session and kills the restarted game.
@@ -81,11 +82,10 @@ else
 fi
 previous_log=$(ls -t "$LOGDIR"/*.log 2>/dev/null | head -1)
 EXE=${VICTORY_EXE:-victory.exe}
-# Frame generation is made ready by default, so that the F1 menu (FRAME GENERATION) can turn it on.
-# VICTORY_NO_FG=1: not made ready (a little more VRAM free; the menu cannot turn it on then, not even
-# after "SAVE AND RESTART", which passes --no-framegen-ready on).
+# Frame generation is made ready only when asked for (victory play's default since upstream 8fc2254: a
+# start with it ready but off held some PCs at 14 fps). VICTORY_FG=1: made ready at start.
 FG_ARGS=()
-[ "${VICTORY_NO_FG:-0}" = 1 ] && FG_ARGS=(--no-framegen-ready)
+[ "${VICTORY_FG:-0}" = 1 ] && FG_ARGS=(--framegen-ready)
 umu-run "./$EXE" play "$GAME_EXE" "${FG_ARGS[@]}" "${ARGS[@]}" > "$RUNLOG" 2>&1 &
 GAME_PID=$!
 
