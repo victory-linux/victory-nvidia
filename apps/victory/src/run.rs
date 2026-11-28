@@ -710,6 +710,13 @@ pub fn run(
         let size = image.info().size_of_image as usize;
         // SAFETY: the image stays mapped, and nothing of it has run yet.
         unsafe { victory_loader::write_sites::apply_asked(&image_name, image.base(), size) };
+        // The title's hang watchdog: 30 s without a frame (shader translation, the PC paging)
+        // ended the run (`VICTORY_TITLE_WATCHDOG=1` keeps it).
+        #[cfg(windows)]
+        // SAFETY: as above.
+        unsafe {
+            victory_loader::watchdog::quiet(image.base(), size)
+        };
     }
     // Descriptor heap hooks (VICTORY_HEAP_HOOKS=1): every store of the title's
     // into its view heap goes through our view of its pages and notes its
