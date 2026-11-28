@@ -228,9 +228,32 @@ fn vram_idle_for(video_memory: Option<[u64; 4]>, keep: bool) -> u64 {
 /// in a new block is a page fault for them until the block is mapped. The
 /// device losses of the night of 2026-11-25 were that (run n08: the fault
 /// lay in a texture made in the same tenth of a second, in a new block).
+///
+/// Under Wine it is off unless `VICTORY_WAIT_RESIDENT=1`: vkd3d-proton makes
+/// memory with `vkAllocateMemory`, bound and addressable when the call
+/// returns, so there is no later mapping to wait for, and the wait itself
+/// ([`mapped`]: a copy sent to a queue of ours and waited for) was a stall in
+/// the frame. Prison cell, RTX 5070 Ti, Proton: 30,800 waits, 11 s in all and
+/// up to 43 ms at once over a few minutes (2026-11-28).
 fn wait_resident() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
-    *ON.get_or_init(|| std::env::var_os("VICTORY_WAIT_RESIDENT").is_none_or(|v| v != "0"))
+    *ON.get_or_init(|| match std::env::var_os("VICTORY_WAIT_RESIDENT") {
+        Some(v) => v != "0",
+        None => !on_wine(),
+    })
+}
+
+/// Whether we run under Wine (its ntdll exports `wine_get_version`).
+pub(crate) fn on_wine() -> bool {
+    static WINE: OnceLock<bool> = OnceLock::new();
+    *WINE.get_or_init(|| {
+        use windows_sys::Win32::System::LibraryLoader::{GetModuleHandleA, GetProcAddress};
+        // SAFETY: plain lookups in ntdll, always loaded.
+        unsafe {
+            let ntdll = GetModuleHandleA(c"ntdll.dll".as_ptr().cast());
+            !ntdll.is_null() && GetProcAddress(ntdll, c"wine_get_version".as_ptr().cast()).is_some()
+        }
+    })
 }
 
 /// Whether plain buffers are waited for as well ([`wait_resident`]).
