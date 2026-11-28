@@ -158,6 +158,23 @@ mapped image (never on disk) after checking the bytes around them; another build
 alone. Checked in play: `the title's hang watchdog kept from ending the run ... done=2`, no frame-rate
 cost (35.9 fps in the boat scene). `VICTORY_TITLE_WATCHDOG=1` keeps the watchdog.
 
+### Measured in open-world play, on a scripted boat route (2026-11-28)
+
+Resuming the save in Jason's boat mission, the first 4.5 minutes are cutscenes. A route is now driven
+by scripted keys counted from the world's first frame (upstream PR #1098, merged: `VICTORY_KEYS_FROM=world`):
+the throttle held for 50 s along the channel, 4,700-5,900 draws a frame, 26-29 fps; measured over its
+45 s, three alternating runs each.
+
+| | fps | frames over 55 ms | frames over 70 ms | longest (mean) |
+|---|---|---|---|---|
+| before | 27.1 | 53 / 67 / 100 | 12 / 16 / 52 | 169 ms |
+| **upstream PR #933 (kernel writes noted without the guards' lock)** | **27.8** | **43 / 60 / 49** | **14 / 15 / 10** | **132 ms** |
+| three swap-chain buffers (`VICTORY_SWAP_BUFFERS=3`, after PR #1193) | 27.7 | 61 / 50 / 60 | 17 / 16 / 24 | 247 ms |
+
+PR #933 is merged (with the boat standing still it also gave 96 frames over 70 ms in 150 s against
+102); the buffer count is a switch, 2 by default. Measured the same way and not kept: upstream PRs
+#1014, #991 and #666, and `VICTORY_TEXTURE_ROOM_PERCENT=80` (no difference, or worse).
+
 ## Not kept (measured, no gain)
 
 - **NEXT's launcher settings, under Linux** (from `scripts/play-foxhound.ps1`, PR #342 "RTX 5070 Ti
