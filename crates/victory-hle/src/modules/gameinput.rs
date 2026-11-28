@@ -69,6 +69,10 @@ const RIGHT_SHOULDER: u32 = 0x800;
 const LEFT_STICK: u32 = 0x1000;
 const RIGHT_STICK: u32 = 0x2000;
 
+#[cfg(windows)]
+#[path = "mnk.rs"]
+pub(super) mod mnk;
+
 /// Devices: host pad slots, the keyboard's stand-in pad, the keyboard.
 const PADS: usize = 4;
 const FALLBACK: usize = PADS;
@@ -211,6 +215,12 @@ trait Source: Send {
 /// The stand-in pad from the keys and mouse buttons held, by the key map
 /// (`victory_gpu::keymap`: PC-style defaults, changed in the F1 menu).
 fn fallback(keys: &[KeyState], mouse_buttons: u32) -> PadState {
+    // Upstream's mouse and keyboard (bindings.ini, VICTORY_MNK_BINDINGS)
+    // first, when it is on.
+    #[cfg(windows)]
+    if let Some(state) = mnk::sample() {
+        return state;
+    }
     let vks: Vec<u8> = keys.iter().map(|k| k.virtual_key).collect();
     pad_of(victory_gpu::keymap::stand_in(&vks, mouse_buttons))
 }
@@ -1358,6 +1368,9 @@ mod host {
 
     impl Host {
         fn xinput(&mut self, slot: usize) -> Option<PadState> {
+            if super::mnk::enabled() {
+                return None;
+            }
             if self.empty_until[slot].is_some_and(|until| Instant::now() < until) {
                 return None;
             }
