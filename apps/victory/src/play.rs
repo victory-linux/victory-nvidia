@@ -62,7 +62,10 @@ const SETTINGS: &[(&str, &str)] = &[
     ("VICTORY_CARD_REHASH_RUNS", "1"),
     ("VICTORY_JOIN_COPIES", "1"),
     ("VICTORY_CARD_STEPS", "2"),
-    ("VICTORY_CARD_AWAKE", "1"),
+    // (Not VICTORY_CARD_AWAKE=1: its job on a second queue took card time from the game's work.
+    // Measured in one run by its own turns mode, 20 s on and 20 s off, on an RTX 5070 Ti under
+    // Proton, in open-world play: 33.0 fps off against 30.8 on (medians 34.3 / 31.4), as upstream
+    // PR #927 found on Windows. `--set VICTORY_CARD_AWAKE=1` still turns it on.)
     ("VICTORY_CARD_BUFFERS_MIN_KB", "64"),
     ("VICTORY_INDIRECT_WINDOW", "1"),
     ("VICTORY_INDIRECT_BATCH", "2"),
