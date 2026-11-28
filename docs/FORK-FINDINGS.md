@@ -63,6 +63,14 @@ Merged tree, one session: 28.2 fps, 7.4 % of frames over 55 ms, **56 frames over
 
 ## Not kept (measured, no gain)
 
+- **NEXT's launcher settings, under Linux** (from `scripts/play-foxhound.ps1`, PR #342 "RTX 5070 Ti
+  measurements" among them: `CARD_AWAKE` and `RELAY` off, `POOL_SMALL` on, `LAZY_COMPARE_MB=64`,
+  `LAZY_NARROW`, `TEXTURE_CATCHUP`, `TEXTURE_STAGE_MS=64`, `EARLY_TEXTURES_MS=32`,
+  `CARD_ROOM_FOR_TARGETS_MB=0`, `UNDER_THREADS=8`, `PLACED_ORDER`, `WAVE_PAIRS`), after a warm-up:
+  15.4 and 18.2 fps against 30.4 and 28.0 with `victory.exe play`'s own defaults on alternating
+  sessions, and 39-67 % of frames over 55 ms against 5-8 %. Not used here. (They live only in the
+  PowerShell launcher: `victory.exe play`, which the Linux launcher uses, never applied them.)
+
 - Wineserver with a tree of views (CachyOS/wine-cachyos `fd66dbc`): no change on this tree.
 - vkd3d-proton ReBAR budget raised from 1 to 3 or 5 GB: no change; ~5 GB of title data stays in
   system memory whatever the budget.
