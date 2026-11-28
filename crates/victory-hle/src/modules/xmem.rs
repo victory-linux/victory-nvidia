@@ -2252,6 +2252,16 @@ fn unmap(physical: &mut Physical, base: usize, len: usize) {
         });
         if gone != 0 && at >= base && at + size <= end {
             physical.holes.insert(at, size);
+        } else if gone == 0 {
+            // The view stays: its guards are told it is mapped again, or they would stay
+            // read-only with nothing tracking them (upstream PR #1492).
+            tracing::warn!(
+                at = format_args!("{at:#x}"),
+                size,
+                error = %std::io::Error::last_os_error(),
+                "UnmapViewOfFile2 failed: keeping view guards open"
+            );
+            victory_gpu::title_memory_remapped(at, size);
         }
         if at < base {
             map(physical, at, base - at, slice.clone());
