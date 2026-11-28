@@ -187,6 +187,9 @@ fn capture_mouse(hwnd: HWND, active: bool) {
 
 pub(super) fn captured_mouse_delta() -> Option<(i64, i64)> {
     if !enabled("VICTORY_MOUSE_CAPTURE") { return None; }
+    // Upstream's mouse and keyboard (`gameinput::mnk`) centres the cursor itself: a second
+    // warp here would take its motion.
+    if super::gameinput::mnk::enabled() { return None; }
     let mut state = MOUSE_CAPTURE.lock().unwrap_or_else(|e| e.into_inner());
     // SAFETY: sampling and warping serialize with capture/focus messages.
     unsafe {
@@ -371,7 +374,11 @@ extern "system" fn window_proc(
         && super::gameinput::mnk::enabled()
         && unsafe { wm::GetForegroundWindow() } == hwnd
     {
-        unsafe { wm::SetCursor(std::ptr::null_mut()) };
+        // F1 open: the arrow, for the mouse is free then.
+        let menu = victory_gpu::SETTINGS_MENU_OPEN.load(std::sync::atomic::Ordering::Relaxed);
+        unsafe {
+            wm::SetCursor(if menu { wm::LoadCursorW(std::ptr::null_mut(), wm::IDC_ARROW) } else { std::ptr::null_mut() })
+        };
         return 1;
     }
     if message == wm::WM_SETFOCUS {

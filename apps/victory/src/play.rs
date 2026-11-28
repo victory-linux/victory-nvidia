@@ -241,6 +241,9 @@ pub(crate) fn preload(exe: &Path) {
     }
 }
 
+/// The mouse and keyboard bindings written the first time (`bindings.ini`).
+const MNK_BINDINGS: &str = include_str!("../../../bindings.ini");
+
 /// `%LOCALAPPDATA%\victory`, or the folder `VICTORY_HOME` names.
 fn home() -> Result<PathBuf> {
     if let Some(home) = victory_core::config::home_override() {
@@ -895,6 +898,20 @@ pub(crate) fn prepare(o: &Play) -> Result<Ready> {
     }
     let streamline = streamline_dir(&here);
     let (mut s, series_s) = settings(o, &menu, streamline.as_deref());
+    // Mouse and keyboard (upstream's, from ItsMK1/VIctory-MnK-patches, GPL-3.0): one profile
+    // for on foot and in vehicles, keys and sensitivity in `bindings.ini` here, written with
+    // the defaults the first time. On unless VICTORY_MNK=0 (a pad then drives alone); a
+    // VICTORY_MNK_BINDINGS already set names another file.
+    if s.get("VICTORY_MNK").is_none_or(|v| v != "0") && !s.contains_key("VICTORY_MNK_BINDINGS") {
+        let file = home.join("bindings.ini");
+        if !file.is_file() {
+            let _ = std::fs::write(&file, MNK_BINDINGS);
+        }
+        if file.is_file() {
+            println!("mouse/keyboard on: keys and sensitivity in {}", file.display());
+            s.insert("VICTORY_MNK_BINDINGS".to_owned(), file.to_string_lossy().into_owned());
+        }
+    }
     // FSR 3 made ready: AMD's files, asked for only where they would be used (FSR 3 chosen,
     // or a card without DLSS Frame Generation).
     if s.contains_key("VICTORY_FSR_FRAMEGEN") {

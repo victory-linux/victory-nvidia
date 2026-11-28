@@ -655,7 +655,16 @@ impl State {
             _ => (0, 0),
         };
         self.last_mouse = position;
-        let look = mouse_pad(moved, victory_gpu::keymap::mouse_scale(), victory_gpu::keymap::mouse_inverted(), &mut self.look_rest);
+        // Upstream's mouse and keyboard (`mnk`) looks on its own: not twice.
+        #[cfg(windows)]
+        let ours = !mnk::enabled();
+        #[cfg(not(windows))]
+        let ours = true;
+        let look = if ours {
+            mouse_pad(moved, victory_gpu::keymap::mouse_scale(), victory_gpu::keymap::mouse_inverted(), &mut self.look_rest)
+        } else {
+            PadState::default()
+        };
         let buttons = mouse.map_or(0, |m| m.buttons);
         let fallback = |keys: &[KeyState]| merged(fallback(keys, buttons), look);
         if one_pad {
