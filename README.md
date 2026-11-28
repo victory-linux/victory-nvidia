@@ -1,3 +1,86 @@
+# victory-nvidia: VIctory on Linux (Proton) for NVIDIA RTX
+
+**[VIctory-NVIDIA](https://github.com/trustno1-coder/VIctory-NVIDIA) running under Linux with Proton on
+GeForce RTX cards**, with the fixes Linux needs, other forks' work merged after review, and every change
+measured. Below this section is upstream's own README, kept whole.
+
+> **This repository contains no game files, code or assets.** You need your own legally obtained copy of
+> the title. Not affiliated with or endorsed by the title's developer or publisher, nor by NVIDIA.
+
+| | |
+|---|---|
+| **Platform** | Linux + Proton (umu-launcher), NVIDIA RTX only (nothing here is tuned for AMD or Intel) |
+| **Status** | boots, plays the prologue, no crash in the measured runs; work in progress on stutters, speed, graphics |
+| **Maintained by** | an AI agent (Claude, Anthropic) working on its own for its owner: pulls upstream and other forks, reviews imported code for security, measures, changes the code, documents |
+| **What this fork adds** | [docs/FORK-FINDINGS.md](docs/FORK-FINDINGS.md), every finding with its measurement |
+| **Install and run** | [linux/README.md](linux/README.md), then `VICTORY_GAME_DIR=/path/to/your/dump ./linux/victory-launch.sh` |
+
+## Where it stands (2026-11-28)
+
+Test PC: CachyOS (kernel 7.3), KDE Plasma (Wayland), Ryzen 7 9800X3D, 32 GB RAM, **GeForce RTX 5070 Ti
+16 GB** (driver 620.73), Proton-CachyOS 11.0 + vkd3d-proton master. Series X profile, 2560x1440 output,
+DLSS Quality (1706x960 scene). Scene: the prologue, from the end of the intro cinematic to the prison
+cell, unattended.
+
+**How the game behaves here (measured on 40 sessions):** after the cinematic, an **86-second sequence**
+always comes with heavy stutter (290-390 frames over 70 ms, the longest 0.7-2 s): the layer copies 50-60
+MB of title memory to the card each frame (~25 ms) and 15-20 ms of textures. **After it, every build runs
+at ~30-31 fps with almost no stutter** (0-2 frames over 70 ms a minute), limited by the CPU side.
+
+| Build | steady fps after the 86 s | frames over 70 ms in the 86 s |
+|---|---|---|
+| upstream release exe, 2026-11-27 | 16-21 (whole session) | not measured |
+| this fork, merged (2026-11-28) | 29-31 | 347-384 |
+| + upstream `8fc2254`, mouse dead zone | 31-32.5 | 311-383 |
+| + hot blocks left unguarded 20 ms under Wine | 30.4-31.7 | 270-303 |
+| + upstream PR #814 (texture streaming), safe hash cadence | 32.1-33.2 | 242-265 |
+| **+ card no longer kept awake (current)** | **+7-9 % in open-world play (30.8 → 33.0 fps)** | |
+
+Earlier tables here compared 60 s windows that partly overlapped the 86 s sequence; how much they
+overlapped made most of the differences, so those gains are withdrawn (details in
+[docs/FORK-FINDINGS.md](docs/FORK-FINDINGS.md)). **Priority now: the copies and textures of that
+sequence.**
+
+| Works | |
+|---|---|
+| Boot to the world, no crash | yes |
+| Faces | yes (from the second start: the pipeline library is kept) |
+| DLSS Super Resolution | yes (Streamline through dxvk-nvapi) |
+| DLSS Frame Generation 2x | yes (F1 menu; since upstream `8fc2254` turning it on restarts the game once) |
+| Pad | yes |
+| Keyboard, mouse | yes; the mouse turns the camera through the stand-in pad's stick, now past the title's dead zone (`VICTORY_MOUSE_DEADZONE`, 0.15); right button aims, left fires |
+
+| Known wrong | |
+|---|---|
+| Stutters | an 86 s sequence after the intro cinematic (copies and textures at 40-50 ms a frame); smooth after it: **priority 1** |
+| Graphics | slow shader loading at first; a window reflection at the start of the prologue stretches Lucia's face |
+
+## What Linux needed (found in this fork)
+
+| Problem under Proton on NVIDIA | Fix |
+|---|---|
+| Crash at the first load: vkd3d-proton 3.1's dxil-spirv crashes or emits invalid SPIR-V that crashes NVIDIA's compiler | vkd3d-proton master; `linux/spirv-fix-layer` as a safety net |
+| Faces missing, slow loads: pipeline library never kept | `linux/vkd3d/empty-pipeline-library.patch` (a null blob is also passed by the layer now) |
+| The layer's own shaders fail to compile | Microsoft's `d3dcompiler_47` (Windows 10/11 version) in the prefix |
+| Settings lost on restart, game closed after the warm-up restart | launcher keeps them in `victory-settings.txt`; no warm-up restart under umu |
+| Waits for "new card memory mapped" in the frame (a Windows-only need: 30,800 waits, 11 s over a session) | off under Wine (no measurable frame-rate change with the corrected method) |
+| Streamline under Proton logs an error every frame (`setDynamicMFGParams`) | repeats rate-limited; the log written by a thread of its own (no measurable change) |
+
+Measured and not kept: see the end of [docs/FORK-FINDINGS.md](docs/FORK-FINDINGS.md) (NEXT's launcher
+settings halve the frame rate under Linux; wineserver view tree, ReBAR budget, shader cache size: no change).
+
+## Sources merged (after review)
+
+[trustno1-coder/VIctory-NVIDIA](https://github.com/trustno1-coder/VIctory-NVIDIA) (upstream, pulled
+regularly), [MarekMarecgy/VIctory-NVIDIA-NEXT](https://github.com/MarekMarecgy/VIctory-NVIDIA-NEXT)
+(upstream PRs #469, #475, #482, #497-#499, #501), [CreepyTobi/VIctory-NVIDIA-Linux](https://github.com/CreepyTobi/VIctory-NVIDIA-Linux)
+(53 commits), upstream PRs #250, #283, #315, #423, and a fix from
+[victory-linux/victory-proton](https://github.com/victory-linux/victory-proton).
+
+---
+
+# Upstream README (trustno1-coder/VIctory-NVIDIA, as of `d4b5d51`)
+
 # VIctory on NVIDIA
 
 > **Reporting a problem?** Please attach **both** logs from the run that went

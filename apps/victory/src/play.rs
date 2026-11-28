@@ -53,6 +53,9 @@ const FSR_FILES: [&str; 2] = ["amd_fidelityfx_loader_dx12.dll", "amd_fidelityfx_
 /// The settings the title is started with (`scripts\play-foxhound.ps1` has
 /// the same, with what each is for).
 const SETTINGS: &[(&str, &str)] = &[
+    // Mouse and keyboard on (this fork): one profile on foot and in vehicles, keys in
+    // bindings.ini; F1's MOUSE AND KEYBOARD turns it off (a pad then drives alone).
+    ("VICTORY_MNK", "1"),
     // Submission and copy machinery
     ("VICTORY_THIN", "1"),
     ("VICTORY_JOIN_PARTS", "8"),
@@ -62,7 +65,8 @@ const SETTINGS: &[(&str, &str)] = &[
     ("VICTORY_CARD_REHASH_RUNS", "1"),
     ("VICTORY_JOIN_COPIES", "1"),
     ("VICTORY_CARD_STEPS", "2"),
-    ("VICTORY_CARD_AWAKE", "1"),
+    // VICTORY_CARD_AWAKE left out (this fork): under Proton on an RTX 5070 Ti, open-world
+    // play ran 7-9 % more frames a second without it (docs/FORK-FINDINGS.md).
     ("VICTORY_CARD_BUFFERS_MIN_KB", "64"),
     ("VICTORY_INDIRECT_WINDOW", "1"),
     ("VICTORY_INDIRECT_BATCH", "2"),
