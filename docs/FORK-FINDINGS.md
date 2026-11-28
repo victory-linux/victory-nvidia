@@ -175,6 +175,20 @@ PR #933 is merged (with the boat standing still it also gave 96 frames over 70 m
 102); the buffer count is a switch, 2 by default. Measured the same way and not kept: upstream PRs
 #1014, #991 and #666, and `VICTORY_TEXTURE_ROOM_PERCENT=80` (no difference, or worse).
 
+### Where the frame goes in open-world play (2026-11-28)
+
+perf (user space, 999 Hz, 40 s) on the scripted boat route, ~27 fps: **no thread is saturated**. The
+title's main thread is busy ~46 % of a core (85 % of that in the title's own code), our submitting
+thread ~34 %, each of the 12 list-translating threads ~22 %. The layer's own counters on the same
+frames: the submitting thread spends 25-38 ms a frame inside its submissions, 9-20 ms of it in the lists'
+steps, of which refreshes take 6-16 ms for ~7,000-8,000 checks a frame, 85 % of them finding nothing
+to copy; 2-8 ms a frame waiting for flights to land because the title reads memory the card wrote.
+
+The frame is bound by waits between threads and on the card, not by computing: changes that only
+make locks or checks cheaper (upstream PRs #614, #666, #1134, measured here) move nothing. What would:
+fewer reads of card-written memory waited for each frame (the relay), or the refresh checks no longer
+on the submitting thread's path.
+
 ## Not kept (measured, no gain)
 
 - **NEXT's launcher settings, under Linux** (from `scripts/play-foxhound.ps1`, PR #342 "RTX 5070 Ti
