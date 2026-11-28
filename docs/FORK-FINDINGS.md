@@ -115,6 +115,24 @@ Also measured, no gain here: the relay over the copy queue (`VICTORY_RELAY_COPY=
 `VICTORY_FETCH_CHECK=1`, from bordersky/victory-linux: 333 against 341), and upstream PR #666's split
 view lock (311 against 331, within the noise).
 
+### Upstream PR #814 (texture streaming), without its blind-re-hash shortcut (2026-11-28)
+
+PR #814 (henriazz10: texture refresh filtering, zeroed mips not detiled, the texture pool's lock let
+go, upstream `63b902f`'s memory stack) also set `VICTORY_TEXTURE_HASH_EVERY=0` and
+`VICTORY_TEXTURE_HOT_FRAMES=0`: a texture the title writes through another view of its pages would
+then never be seen to change (the layer's own notes: the boot video and the loading animation). Kept
+here without those two, measured with the safe defaults:
+
+| 3 alternating sessions each | frames over 70 ms in the 86 s | fps after it |
+|---|---|---|
+| before | 291 (258-313) | 31.7 |
+| **PR #814, hash cadence kept** | **257 (242-265)** | **32.7** |
+| (PR #814 as submitted, another series) | 261 against 281 | 33.1 against 31.8 |
+
+Under Wine, its `VICTORY_WAIT_RESIDENT=textures` default is kept from bringing residency waits back
+(only an explicit `1` does there). Also measured, no gain: upstream PR #614 (lock-free no-op
+refreshes: 314 against 317).
+
 ## Not kept (measured, no gain)
 
 - **NEXT's launcher settings, under Linux** (from `scripts/play-foxhound.ps1`, PR #342 "RTX 5070 Ti
