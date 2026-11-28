@@ -296,6 +296,16 @@ mod pace {
         *ON.get_or_init(|| std::env::var("VICTORY_TIMER_LOG").is_ok_and(|v| v.trim() == "1"))
     }
 
+    /// The time between frame beginnings from which a frame is logged on its own
+    /// (`VICTORY_LONG_FRAME_MS`, 100; 0: none).
+    fn long_frame_ms() -> f64 {
+        static MS: std::sync::OnceLock<f64> = std::sync::OnceLock::new();
+        *MS.get_or_init(|| {
+            let ms = std::env::var("VICTORY_LONG_FRAME_MS").ok().and_then(|v| v.trim().parse::<f64>().ok()).unwrap_or(100.0);
+            if ms <= 0.0 { f64::INFINITY } else { ms }
+        })
+    }
+
     pub(super) fn begun() {
         if !on() {
             return;
@@ -323,6 +333,12 @@ mod pace {
             }
             s.last_ms = ms;
             s.n += 1;
+            // Each long frame on its own line, its end timestamped by the log, so that it can be
+            // set beside what the log says happened just before it (`VICTORY_LONG_FRAME_MS`,
+            // 100 by default with `VICTORY_TIMER_LOG=1`; 0: none).
+            if ms >= long_frame_ms() {
+                tracing::info!(ms = format_args!("{ms:.1}"), "long frame");
+            }
         }
         if now - s.since >= Duration::from_secs(5) && s.n > 0 {
             tracing::info!(
