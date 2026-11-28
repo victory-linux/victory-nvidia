@@ -642,6 +642,44 @@ fn line_asked() -> bool {
     on("VICTORY_THIN") || on("VICTORY_ASYNC_SUBMIT")
 }
 
+/// Whether a Streamline message, its bracketed prefix (time, thread, clock) left aside, is logged
+/// now: its first 5 times, then once a minute, saying how many were left out in between.
+fn worth_logging(text: &str) -> bool {
+    use std::collections::HashMap;
+    use std::sync::Mutex;
+    use std::time::{Duration, Instant};
+    static SEEN: Mutex<Option<HashMap<String, (u64, u64, Instant)>>> = Mutex::new(None);
+    // "[02-37-47][streamline][error][tid:668][114s:877ms:588us]rsync.cpp:660[...] text": the key
+    // is what follows the last of the leading bracketed parts.
+    let mut key = text;
+    while let Some(rest) = key.strip_prefix('[').and_then(|r| r.split_once(']')).map(|(_, r)| r) {
+        key = rest;
+    }
+    let mut seen = SEEN.lock().unwrap_or_else(|e| e.into_inner());
+    let map = seen.get_or_insert_with(HashMap::new);
+    if map.len() > 4096 {
+        map.clear();
+    }
+    let now = Instant::now();
+    let entry = map.entry(key.to_owned()).or_insert((0, 0, now));
+    entry.0 += 1;
+    if entry.0 <= 5 {
+        entry.2 = now;
+        return true;
+    }
+    if now.duration_since(entry.2) >= Duration::from_secs(60) {
+        let left_out = entry.1;
+        entry.1 = 0;
+        entry.2 = now;
+        if left_out > 0 {
+            tracing::info!(target: "streamline", left_out, "the next message came {left_out} more times in the last minute");
+        }
+        return true;
+    }
+    entry.1 += 1;
+    false
+}
+
 unsafe extern "C" fn log_message(kind: u32, message: *const c_char) {
     if message.is_null() {
         return;
@@ -651,6 +689,13 @@ unsafe extern "C" fn log_message(kind: u32, message: *const c_char) {
     let text = text.trim_end();
     // (Every plugin in the folder that was not asked for says so.)
     let noise = text.contains("since it is was not requested by the host");
+    // The same error or warning every frame (under Proton: `setDynamicMFGParams failed` from
+    // dxvk-nvapi, on the presenting thread, about 30 a second) is logged its first 5 times, then
+    // once a minute with how many were left out: every log line is a write the logging thread
+    // waits for.
+    if matches!(kind, abi::LOG_ERROR | abi::LOG_WARN) && !noise && !worth_logging(text) {
+        return;
+    }
     match kind {
         abi::LOG_ERROR => {
             tracing::error!(target: "streamline", "{text}");
