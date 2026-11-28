@@ -1687,7 +1687,7 @@ thread_local! {
 }
 
 /// How long a block the title writes again and again is left open
-/// (`VICTORY_GUARD_HOT=<milliseconds>`; off unless given, 50 when only
+/// (`VICTORY_GUARD_HOT=<milliseconds>`; off unless given (20 under Wine; 0: off), 50 when only
 /// `VICTORY_AB` names it, which turns it on and off): a block that a write
 /// fault opens within that time after its last rest ended rests that long.
 ///
@@ -1708,7 +1708,19 @@ fn hot() -> Option<std::time::Duration> {
     {
         static HOT: std::sync::OnceLock<(std::time::Duration, Option<u32>)> = std::sync::OnceLock::new();
         let &(keep, _bit) = HOT.get_or_init(|| {
-            let ms = std::env::var("VICTORY_GUARD_HOT").ok().and_then(|v| v.trim().parse::<f64>().ok()).filter(|ms| *ms > 0.0);
+            // Set to 0: off (`filter` below turns it into nothing given, so `wine_default` is
+            // not taken either).
+            let given = std::env::var("VICTORY_GUARD_HOT").ok().and_then(|v| v.trim().parse::<f64>().ok());
+            let off = given.is_some_and(|ms| ms <= 0.0);
+            let ms = given.filter(|ms| *ms > 0.0);
+            // Under Wine 20 by default: a change of protection and a fault cost far more there
+            // (each a trip through Wine's one lock on the address space, and the fault a signal),
+            // and the prologue's streaming sequence makes thousands a second. Measured
+            // (RTX 5070 Ti, Proton, 3 sessions each): frames over 70 ms in the 86 s after the intro
+            // cinematic 331 -> 286 with 20 and the same frame rate after it (31.1 / 31.0); 50 cut
+            // them as much but cost 1.4 fps after it.
+            let wine_default = (!off && crate::host::on_wine()).then_some(20.0);
+            let ms = ms.or(wine_default);
             #[cfg(feature = "diagnostics")]
             let bit = crate::ab::bit("VICTORY_GUARD_HOT");
             #[cfg(not(feature = "diagnostics"))]
