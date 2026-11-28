@@ -30,7 +30,8 @@ at ~30-31 fps with almost no stutter** (0-2 frames over 70 ms a minute), limited
 | Build | steady fps after the 86 s | frames over 70 ms in the 86 s |
 |---|---|---|
 | upstream release exe, 2026-11-27 | 16-21 (whole session) | not measured |
-| this fork, merged (2026-11-28) | 29-31 | 290-390, with every change below |
+| this fork, merged (2026-11-28) | 29-31 | 347-384 |
+| **+ upstream `8fc2254`, mouse dead zone (current)** | **31-32.5** | **320-323** |
 
 Earlier tables here compared 60 s windows that partly overlapped the 86 s sequence; how much they
 overlapped made most of the differences, so those gains are withdrawn (details in
@@ -42,9 +43,9 @@ sequence.**
 | Boot to the world, no crash | yes |
 | Faces | yes (from the second start: the pipeline library is kept) |
 | DLSS Super Resolution | yes (Streamline through dxvk-nvapi) |
-| DLSS Frame Generation 2x | yes (F1 menu; made ready at start) |
+| DLSS Frame Generation 2x | yes (F1 menu; since upstream `8fc2254` turning it on restarts the game once) |
 | Pad | yes |
-| Keyboard, mouse | yes (mouse through the stand-in pad's stick: works, not as direct as a PC mouse) |
+| Keyboard, mouse | yes; the mouse turns the camera through the stand-in pad's stick, now past the title's dead zone (`VICTORY_MOUSE_DEADZONE`, 0.15); right button aims, left fires |
 
 | Known wrong | |
 |---|---|

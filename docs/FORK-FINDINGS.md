@@ -77,6 +77,26 @@ measured that way are withdrawn as gains:
 From now on a change is measured on the 86 s sequence (frames over 70 ms, longest frame) and on 60 s of
 steady play after it (`linux/tools/prologue-stutter.py`).
 
+### Measured on the 86 s sequence (2026-11-28)
+
+Frames over 70 ms in the sequence, 3 alternating sessions each (`linux/tools/prologue-stutter.py`):
+
+| Build / switch | frames over 70 ms | longest (mean) | fps after it |
+|---|---|---|---|
+| this fork before upstream `8fc2254` | 365 (347-384) | 1.09 s | 31.3 |
+| **+ upstream `8fc2254` (55 commits) and the mouse dead zone** | **322 (320-323)** | **0.89 s** | **31.8** |
+| before, + `VICTORY_GUARD_HOT=50` | 300 (272-315) | 0.92 s | 29.7 |
+| before, + `VICTORY_RELAY_COPY=1 VICTORY_FETCH_CHECK=1` | 319 (313-324) | 0.85 s | 30.9 |
+
+Upstream's merge is kept. `GUARD_HOT` (blocks the title keeps writing left unguarded: fewer page faults
+and protection changes, which cost more under Wine) cuts the sequence's stutter but costs ~1.5 fps after
+it; the relay over the copy queue (from bordersky/victory-linux's AMD measurements) cuts it too. Both are
+measured next on the merged tree.
+
+Profile of the sequence (thread statistics, perf in user space): the title's main thread is busy ~60 %
+of the time; our submitting thread switches ~5,000 times a second, waiting on the threads that refresh
+host copies; texture refreshes spend 40-58 ms a frame (all threads) asking the write watch and the guards.
+
 ## Not kept (measured, no gain)
 
 - **NEXT's launcher settings, under Linux** (from `scripts/play-foxhound.ps1`, PR #342 "RTX 5070 Ti
