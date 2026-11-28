@@ -223,3 +223,7 @@ restores the former count.
 - A time-stamp-counter `QueryPerformanceCounter` under Wine (branch `exp/fast-qpc`): works, removes
   ~250,000 system calls a second; no change in the 86 s sequence (329-356 frames over 70 ms against
   339-369) nor after it. Not kept.
+- Upstream PR #1373 (refresh checks batched 32 at a time under one read of the write-watch journal),
+  ported onto our filter (branch `t1373`): on the scripted boat route 28.6 / 26.1 / 26.4 fps against
+  31.4 / 30.2 / 28.0, alternated after a warm-up. The checks were not the bottleneck: the frame waits
+  (see "Where the frame goes").
