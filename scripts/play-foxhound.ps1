@@ -13,7 +13,8 @@
 # delete that file to go back to them.
 #
 # Build first (README). Run from a normal window, not as administrator. Each run writes a log to
-# %LOCALAPPDATA%\victory\logs. Every VICTORY_... switch is described in a comment where the code reads it.
+# %LOCALAPPDATA%\victory\logs (the game writes into it itself; this window shows it as it grows). Every VICTORY_...
+# switch is described in a comment where the code reads it.
 param(
     [Parameter(Mandatory)][string]$Exe,
     [ValidateSet('diag', 'release')][string]$Build = 'release',
@@ -70,24 +71,41 @@ if ($menu['VICTORY_MENU_FG_TYPE'] -in 'auto', 'dlss', 'fsr') { $FgType = $menu['
 if ($menu['VICTORY_MENU_FPS'] -match '^\d+$' -and [int]$menu['VICTORY_MENU_FPS'] -ge 1 -and [int]$menu['VICTORY_MENU_FPS'] -le 1000) { $fpsWanted = [int]$menu['VICTORY_MENU_FPS'] }
 $settings = @{
     # Submission and copy machinery
-    VICTORY_THIN = '1'; VICTORY_JOIN_PARTS = '8'; VICTORY_RELAY = '2'; VICTORY_RELAY_COPY = '1'; VICTORY_WIDE_BACK = '1'
-    VICTORY_CARD_REHASH_RUNS = '1'; VICTORY_JOIN_COPIES = '1'; VICTORY_CARD_STEPS = '2'; VICTORY_CARD_AWAKE = '1'
+    # (local-max, PR #342) Left off, measured on an RTX 5070 Ti: VICTORY_CARD_AWAKE (a compute queue kept busy, tuned
+    # on AMD: 27 against 31 fps) and VICTORY_RELAY=2 (as fast as off, more frames over 50 ms).
+    VICTORY_THIN = '1'; VICTORY_JOIN_PARTS = '8'; VICTORY_RELAY_COPY = '1'; VICTORY_WIDE_BACK = '1'
+    VICTORY_CARD_REHASH_RUNS = '1'; VICTORY_JOIN_COPIES = '1'; VICTORY_CARD_STEPS = '2'
     VICTORY_CARD_BUFFERS_MIN_KB = '64'; VICTORY_INDIRECT_WINDOW = '1'; VICTORY_INDIRECT_BATCH = '2'
     VICTORY_UPLOAD_AHEAD = '1'; VICTORY_SHOW_AFTER = '1'; VICTORY_MAP_THREADS = '1'
     # Shader writes into big write-combined copies stay on the card (-5 ms a frame)
     VICTORY_WC_NO_BACK = '1'; VICTORY_WC_NO_BACK_MIN_KB = '1024'
     # The title's page-mapping copies kept without Windows views (no cutscene freezes at scene cuts)
     VICTORY_SOFT_VIEWS = 'copies'
-    # Textures: pool with no blocks made ahead, 16 ms a pass, no catch-up, levels not on demand (sharp)
-    VICTORY_TEXTURE_POOL = '1'; VICTORY_RIPE_BLOCKS = '0'; VICTORY_TEXTURE_NO_WAIT = '1'; VICTORY_TEXTURE_CATCHUP = '0'
-    VICTORY_TEXTURE_STAGE_MS = '16'; VICTORY_LEVELS_ON_DEMAND = '0'
-    VICTORY_PRELUDE_UPLOADS = '1'; VICTORY_SHOW_NEW_LATER = '1'; VICTORY_POOL_SMALL = '0'; VICTORY_TABLED_REREAD = '1'
+    # Textures: pool with no blocks made ahead, levels not on demand (sharp). Catch-up on a backlog, 64 ms a pass
+    # (32 ms for the pass made before a shader asks), no room held back for targets and, further down, 92 % of the
+    # card's budget where no frame generation holds room back. Outdoors on a 16 GB card: no capture with low mips
+    # (7 of 18 before), the queue at most 990 deep (4,272), 4x fewer frames over 150 ms.
+    VICTORY_TEXTURE_POOL = '1'; VICTORY_RIPE_BLOCKS = '0'; VICTORY_TEXTURE_NO_WAIT = '1'; VICTORY_TEXTURE_CATCHUP = '1'
+    VICTORY_TEXTURE_STAGE_MS = '64'; VICTORY_EARLY_TEXTURES_MS = '32'; VICTORY_LEVELS_ON_DEMAND = '0'
+    VICTORY_CARD_ROOM_FOR_TARGETS_MB = '0'
+    # (local-max, PR #342) VICTORY_POOL_SMALL at its default: small textures at 4 KiB multiples (1.52 GB instead of 2.24)
+    VICTORY_PRELUDE_UPLOADS = '1'; VICTORY_SHOW_NEW_LATER = '1'; VICTORY_TABLED_REREAD = '1'
     VICTORY_QUEUE_HOST_TEXTURES = '0'
     # Descriptor heaps' records
     VICTORY_HEAP_SYNC_FIRST = '1'; VICTORY_SYNC_IN_PLACE = '1'; VICTORY_SPANS_QUICK = '1'; VICTORY_SYNC_FINE = '1'
     VICTORY_HEAP_SYNC_AT_SUBMIT = '1'
     # Light without the title's ray tracing: an estimate of indirect light and of reflections
     VICTORY_AMBIENT = '0.8'; VICTORY_AMBIENT_AIR = '1.5'; VICTORY_AMBIENT_SPECULAR = '1'
+    # (NEXT, PR #475) a floor for that estimate, so nights and rooms no lamp reaches are not black; the creases' shade as
+    # the PR played it (F1: LIGHT FLOOR)
+    VICTORY_AMBIENT_LEAST = '0.1'; VICTORY_AMBIENT_SHADE = '0.5,0.4'
+    # (NEXT, PR #501) the 174 MB constants heap compared on the card only where shaders wrote lately (frames 4-6 % faster)
+    VICTORY_LAZY_COMPARE_MB = '64'; VICTORY_LAZY_NARROW = '1'
+    # (local-max, PR #82) rays miss the unbuilt structures (no purple plants); NaN/inf colours become 0 (no blobs)
+    VICTORY_BVH_MISS = '1'; VICTORY_NAN_SCRUB = '1'
+    # (local-max, PR #348) wave64 compute programs with no wave32 form run paired (two console lanes a thread):
+    # meshlet triangle culling 6b82bc7d and the water transmission program, dropped before
+    VICTORY_WAVE_PAIRS = '1'
     # Pixel programs keep the console's early depth test
     VICTORY_EARLY_DEPTH = '1'
     # Left out: the decal heap's defragmentation (5.6 ms of GPU a frame) and the heat-haze pass (smeared blocks)
@@ -131,7 +149,25 @@ if ($FgType -ne 'dlss' -and ($FrameGen -or -not $NoFrameGenReady)) {
     if (-not $settings.VICTORY_FRAMEGEN_X) { $settings.VICTORY_FRAMEGEN_X = if ($FrameGen) { [string]$timesWanted } else { '0' } }
     if (-not $settings.VICTORY_TEXTURE_ROOM_PERCENT) { $settings.VICTORY_TEXTURE_ROOM_PERCENT = if ($FrameGen) { '80' } else { '86' } }
 }
+# Where no frame generation holds room back above (-NoFrameGenReady without -FrameGen, for one): textures up to
+# 92 % of the card's budget, as in the runs the texture settings were measured in.
+if (-not $settings.VICTORY_TEXTURE_ROOM_PERCENT) { $settings.VICTORY_TEXTURE_ROOM_PERCENT = '92' }
 if ($fpsWanted -gt 0) { $settings.VICTORY_FRAME_INTERVAL_US = [string][int][math]::Round(1000000 / $fpsWanted) }
+# (local-max, after PR #65) The title is told the rate too: its simulation steps at least 1/rate a frame, so left at
+# its own 30 it runs N/30 times too fast at N frames a second. A cap: that rate. No cap: 59 (its "no limit" would
+# halve a per-frame scale of its own and show its scripts 1000 FPS).
+if ($fpsWanted -lt 1000) { $settings.VICTORY_FRAME_INTERVAL_MS = (1000.0 / $fpsWanted).ToString('0.###', [Globalization.CultureInfo]::InvariantCulture) }
+else { $settings.VICTORY_FRAME_INTERVAL_MS = '0'; $settings.VICTORY_TITLE_FPS = '59' }
+# (NEXT, PR #499) worker pools for 16+ and 24+ logical processors, as `victory play` sets them (GTA6_NO_TUNE=1: not);
+# before the F1 menu's choices, which go over them.
+if ($env:GTA6_NO_TUNE -ne '1') {
+    $cpus = [Environment]::ProcessorCount
+    $settings.VICTORY_PLACED_ORDER = '1'
+    if ($cpus -ge 16) {
+        $settings.VICTORY_THIN_THREADS = '12'; $settings.VICTORY_UNDER_THREADS = '8'
+        $settings.VICTORY_LAND_THREADS = if ($cpus -ge 24) { '8' } else { '6' }
+    }
+}
 foreach ($k in $menu.Keys) {
     if ($k -like 'VICTORY_MENU_*') { continue }
     if ($menu[$k]) { $settings[$k] = $menu[$k] } else { $settings.Remove($k) }
@@ -188,5 +224,40 @@ try {
 }
 finally { Pop-Location }
 Push-Location $repo
-try { & $victory run $Exe --console $console --execute 2>&1 | ForEach-Object { $line = "$_"; $writer.WriteLine($line); $line } }
-finally { Pop-Location; $writer.Dispose() }
+try {
+    # The game writes its output into the log itself: cmd's redirection hands it the file, so no line of it goes
+    # through a pipe that this window has to drain (through PowerShell, a line the game could not write at once held
+    # the thread that wrote it, a frame's own among them). The window shows the log as it grows, from a reader the
+    # game never waits for. (A path with a % in it is not for cmd: keep the repository and the title out of such.)
+    $writer.Dispose(); $writer = $null
+    $shown = (Get-Item -LiteralPath $log).Length
+    $run = "`"$victory`" run `"$Exe`" --console $console --execute"
+    $game = Start-Process -FilePath $env:ComSpec -ArgumentList "/d /s /c `"$run >>`"$log`" 2>&1`"" -NoNewWindow -PassThru
+    $null = $game.Handle   # (keeps the exit code once it has ended)
+    # Opened after the game's own handle, sharing everything, so that it can never keep the game from its log.
+    $reader = $null
+    try {
+        $tail = [IO.FileStream]::new($log, 'Open', 'Read', 'ReadWrite, Delete')
+        $null = $tail.Seek($shown, 'Begin')
+        $reader = [IO.StreamReader]::new($tail, [Text.UTF8Encoding]::new($false))
+    } catch { Write-Host "The log cannot be shown while the game runs ($($_.Exception.Message)); it is in $log." }
+    $part = ''
+    while ($true) {
+        $ended = $game.HasExited
+        if ($reader) {
+            $part += $reader.ReadToEnd()
+            $lines = $part -split "`r?`n"
+            $part = $lines[-1]
+            if ($lines.Count -gt 1) { $lines[0..($lines.Count - 2)] }
+        }
+        if ($ended) { break }
+        Start-Sleep -Milliseconds 250
+    }
+    if ($part) { $part }
+    if ($reader) { $reader.Dispose() }
+    # As after `& $victory run`: whoever started this script reads the game's exit code (the F1 menu's restart does).
+    $global:LASTEXITCODE = $game.ExitCode
+    if ($game.ExitCode) { Write-Host "victory run ended with $($game.ExitCode)." }
+    Write-Host "Log: $log"
+}
+finally { Pop-Location; if ($writer) { $writer.Dispose() } }
