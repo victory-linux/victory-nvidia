@@ -201,16 +201,38 @@ fn pad_of(on: [bool; 24]) -> PadState {
 /// full stick), so the whole move turns the camera, only over a little more time.
 const LOOK_REST: f32 = 15.0;
 
+/// How a mouse move is shaped into the stand-in pad's right stick: the least deflection given for
+/// any move (`VICTORY_MOUSE_DEADZONE`, 0.15: the title's own dead zone otherwise swallows slow
+/// moves; 0: none) and the exponent of the title's stick response undone (`VICTORY_MOUSE_CURVE`,
+/// 1: none; 2 for a title that squares its stick).
+fn look_shape() -> (f32, f32) {
+    // (The tests check the move itself, unshaped.)
+    if cfg!(test) {
+        return (0.0, 1.0);
+    }
+    static SHAPE: std::sync::OnceLock<(f32, f32)> = std::sync::OnceLock::new();
+    *SHAPE.get_or_init(|| {
+        let get = |name: &str, default: f32| std::env::var(name).ok().and_then(|v| v.trim().parse::<f32>().ok()).unwrap_or(default);
+        (get("VICTORY_MOUSE_DEADZONE", 0.15).clamp(0.0, 0.9), get("VICTORY_MOUSE_CURVE", 1.0).clamp(0.25, 4.0))
+    })
+}
+
 fn mouse_pad((dx, dy): (i64, i64), scale: f32, invert: bool, rest: &mut (f32, f32)) -> PadState {
     if scale == 0.0 {
         *rest = (0.0, 0.0);
         return PadState::default();
     }
+    let (dead, curve) = look_shape();
     let stick = |d: i64, rest: &mut f32| {
         let want = *rest + d as f32 * scale;
         let out = want.clamp(-1.0, 1.0);
         *rest = (want - out).clamp(-LOOK_REST, LOOK_REST);
-        out
+        // Past the title's dead zone at once, so that a small move turns the camera at all, and
+        // through the inverse of its response curve, so that the turn follows the move.
+        if out == 0.0 {
+            return 0.0;
+        }
+        out.signum() * (dead + (1.0 - dead) * out.abs().powf(1.0 / curve))
     };
     // Mouse down is positive, stick up is positive.
     let dy = if invert { dy } else { -dy };
