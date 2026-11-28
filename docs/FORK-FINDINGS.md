@@ -204,6 +204,18 @@ Fewer threads contend less with the title's own ~15 threads for the 16 logical p
 few. CPUs with 24 or more logical processors keep 12 (not measured here). `--set VICTORY_THIN_THREADS=12`
 restores the former count.
 
+### Upstream taken whole as this fork's base (2026-11-28)
+
+Upstream (trustno1-coder/VIctory-NVIDIA `main`) is now taken whole; on top only what runs it, or runs
+it faster, under Proton on NVIDIA: one latch per loop (dxil-spirv), buffer offsets below 2 GiB, 64 MiB
+pipeline worker stacks, null blobs for empty pipeline libraries, the wave32 host fixes, placeholders
+Wine cannot tell, no residency wait under Wine, GUARD_HOT 20 ms under Wine, the card not kept awake,
+the title's hang watchdog quieted, the log on its own thread, mouse and keyboard on. Upstream PR
+#1504 (open) is taken too: without it 37 wave64 compute programs were refused on a 32-lane card
+(240 shaders not translated against 203); with it 3 (206). The first start after it builds those
+compute pipelines one by one during loading (about two minutes, 3-5 s each); later starts find them
+in the driver's cache. First run: 33-34 frames a second rendered with DLSS frame generation on.
+
 ## Not kept (measured, no gain)
 
 - **NEXT's launcher settings, under Linux** (from `scripts/play-foxhound.ps1`, PR #342 "RTX 5070 Ti
