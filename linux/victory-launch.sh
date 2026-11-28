@@ -3,10 +3,15 @@
 #
 #   VICTORY_GAME_DIR=/path/to/your/dump ./linux/victory-launch.sh [--no-enter] [victory play options]
 #
-# VICTORY_GAME_DIR  your own dump of the title (game_scarlett_master.exe), with victory.exe,
-#                   d3d12.dll and d3d12core.dll (vkd3d-proton master, see linux/README.md) beside it.
+# VICTORY_GAME_DIR  your own dump of the title (game_scarlett_master.exe).
+# VICTORY_BIN       the folder with victory.exe, d3d12.dll and d3d12core.dll (vkd3d-proton master,
+#                   see linux/README.md), libunwind.dll for a build of this tree. Default: the dump
+#                   itself; a folder of its own leaves the dump untouched (the title is then started
+#                   by its Windows path).
 # VICTORY_WORK      where the Wine prefix and logs live (default ~/.local/share/victory-nvidia).
-# VICTORY_EXE       which exe in VICTORY_GAME_DIR to run (default victory.exe).
+# VICTORY_EXE       which exe in VICTORY_BIN to run (default victory.exe).
+# VICTORY_RUNLOG    where the launcher's output goes (default $VICTORY_WORK/last-run.log).
+# WINEDEBUG         Wine's channels (default -all,err+vulkan).
 # PROTONPATH        the Proton to use (default: Proton-CachyOS from the system package).
 # VICTORY_NO_FG=1   frame generation not made ready (more VRAM free; F1 cannot turn it on).
 # --no-enter        do not press Enter at the profile screen.
@@ -16,7 +21,7 @@ GAME_DIR=${VICTORY_GAME_DIR:?set VICTORY_GAME_DIR to the folder of your dump}
 WORK=${VICTORY_WORK:-$HOME/.local/share/victory-nvidia}
 mkdir -p "$WORK"
 LOGDIR=$WORK/prefix/drive_c/users/steamuser/AppData/Local/victory/logs
-RUNLOG=$WORK/last-run.log
+RUNLOG=${VICTORY_RUNLOG:-$WORK/last-run.log}
 
 export WINEPREFIX=$WORK/prefix
 export GAMEID=umu-default
@@ -24,7 +29,7 @@ export PROTONPATH=${PROTONPATH:-/usr/share/steam/compatibilitytools.d/proton-cac
 export PROTON_ENABLE_NVAPI=1                 # DLSS / Streamline through dxvk-nvapi
 export PROTON_HIDE_NVIDIA_GPU=0
 export VKD3D_CONFIG=${VKD3D_CONFIG-dxr}
-export WINEDEBUG=-all,err+vulkan            # keeps shader-compiler crashes visible
+export WINEDEBUG=${WINEDEBUG:--all,err+vulkan}   # keeps shader-compiler crashes visible
 # vkd3d-proton master beside victory.exe, loaded instead of Proton's own (see linux/README.md).
 export WINEDLLOVERRIDES="d3d12,d3d12core=n,b"
 # Optional safety net (linux/spirv-fix-layer): repairs SPIR-V that older dxil-spirv emitted and
@@ -66,7 +71,14 @@ for a in "$@"; do
     if [ "$a" = "--no-enter" ]; then AUTO_ENTER=0; else ARGS+=("$a"); fi
 done
 
-cd "$GAME_DIR" || exit 1
+BIN=${VICTORY_BIN:-$GAME_DIR}
+cd "$BIN" || exit 1
+if [ "$(readlink -f "$BIN")" = "$(readlink -f "$GAME_DIR")" ]; then
+    GAME_EXE=game_scarlett_master.exe
+else
+    # Wine maps / to Z:.
+    GAME_EXE="Z:$(readlink -f "$GAME_DIR" | tr '/' '\\')\\game_scarlett_master.exe"
+fi
 previous_log=$(ls -t "$LOGDIR"/*.log 2>/dev/null | head -1)
 EXE=${VICTORY_EXE:-victory.exe}
 # Frame generation is made ready by default, so that the F1 menu (FRAME GENERATION) can turn it on.
@@ -74,7 +86,7 @@ EXE=${VICTORY_EXE:-victory.exe}
 # after "SAVE AND RESTART", which passes --no-framegen-ready on).
 FG_ARGS=()
 [ "${VICTORY_NO_FG:-0}" = 1 ] && FG_ARGS=(--no-framegen-ready)
-umu-run "./$EXE" play game_scarlett_master.exe "${FG_ARGS[@]}" "${ARGS[@]}" > "$RUNLOG" 2>&1 &
+umu-run "./$EXE" play "$GAME_EXE" "${FG_ARGS[@]}" "${ARGS[@]}" > "$RUNLOG" 2>&1 &
 GAME_PID=$!
 
 # Start-up: loads, the profile screen ("press Enter"), the intro cinematic, the world. The profile

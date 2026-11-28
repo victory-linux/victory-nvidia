@@ -55,6 +55,8 @@ Then, once:
 
 ```sh
 VICTORY_GAME_DIR=/path/to/your/dump ./linux/victory-launch.sh
+# or, the dump left untouched (victory.exe and the DLLs in a folder of their own):
+VICTORY_GAME_DIR=/path/to/your/dump VICTORY_BIN=/path/to/bin ./linux/victory-launch.sh
 ```
 
 What it sets and why is in its comments: the VRAM margin, no warm-up restart, Enter at the profile
