@@ -97,6 +97,24 @@ Profile of the sequence (thread statistics, perf in user space): the title's mai
 of the time; our submitting thread switches ~5,000 times a second, waiting on the threads that refresh
 host copies; texture refreshes spend 40-58 ms a frame (all threads) asking the write watch and the guards.
 
+### Stutter: blocks the title keeps writing left unguarded for 20 ms under Wine (2026-11-28)
+
+In the 86 s sequence the layer guards title memory (makes it read-only) to see what the title writes,
+and nearly every guarded block is written again at once: a fault, then a change of protection, each a
+trip through Wine's one lock on the address space (and the fault a signal), thousands a second.
+`VICTORY_GUARD_HOT` (upstream's, off by default) leaves such a block open a while and copies it at
+every refresh meanwhile, so nothing is missed. Now 20 ms by default under Wine:
+
+| 3 alternating sessions each | frames over 70 ms in the 86 s | fps after it |
+|---|---|---|
+| merged tree, `GUARD_HOT` off | 331 (325-343) | 31.1 |
+| `GUARD_HOT=50` | 290 (276-308) | 30.2 |
+| **`GUARD_HOT=20` (now the default under Wine)** | **286 (270-303)** | **31.0** |
+
+Also measured, no gain here: the relay over the copy queue (`VICTORY_RELAY_COPY=1` with
+`VICTORY_FETCH_CHECK=1`, from bordersky/victory-linux: 333 against 341), and upstream PR #666's split
+view lock (311 against 331, within the noise).
+
 ## Not kept (measured, no gain)
 
 - **NEXT's launcher settings, under Linux** (from `scripts/play-foxhound.ps1`, PR #342 "RTX 5070 Ti
