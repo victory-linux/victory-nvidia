@@ -79,7 +79,7 @@ regularly), [MarekMarecgy/VIctory-NVIDIA-NEXT](https://github.com/MarekMarecgy/V
 
 ---
 
-# Upstream README (trustno1-coder/VIctory-NVIDIA, as of `d4b5d51`)
+# Upstream README (trustno1-coder/VIctory-NVIDIA, as of `84bd61e2`)
 
 # VIctory on NVIDIA
 
