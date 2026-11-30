@@ -440,6 +440,13 @@ fn fallback_for_seat(keys: &[KeyState], seat: VehicleSeat) -> PadState {
         if state.left_y == 0.0 {
             state.left_y = axis(b'W', b'S');
         }
+        // The stand-in pad's triggers, as its table has them: Z the left, C the right.
+        if held(b'Z') {
+            state.left_trigger = 1.0;
+        }
+        if held(b'C') {
+            state.right_trigger = 1.0;
+        }
         return state;
     }
     let on_key = |vk: u8| -> f32 {
